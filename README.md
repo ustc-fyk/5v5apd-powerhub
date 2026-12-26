@@ -1,8 +1,12 @@
-# 5v5APD 电源板（powerhub）
+# 5v5APD 电源板（powerhub）— 中兴 F50 专用电源 / 控制板
 
-一块基于 ESP32-S3 的 5 V USB-C PD 电源分配与控制板：CH224A 向充电头要 5 V，INA219 监测总电流/功率，
-4 路可控输出（ZTE F50 Type-C、树莓派 5 风扇、USB-A、PH2.0），带 NTC 测温、板载 Wi-Fi 控制网页、
-历史曲线和 HTTP OTA 升级。
+给**中兴 F50（ZTE F50 5G 随身 Wi-Fi / CPE）**做的 5 V USB-C 电源分配与控制板：
+一个 5 V USB-C 充电头从 J1 输入，CH224A 固定要 5 V；J3 以 Type-C 给 F50 供电（默认开启，对外声明 3 A），
+板载树莓派 5 风扇接口给 F50 散热、NTC 测温口贴 F50 铜板测温度、INA219 监测整板总电流/功率，
+另有两路扩展输出（USB-A、PH2.0），并带 ESP32-S3 Wi-Fi 控制网页、历史曲线和 HTTP OTA 升级。
+
+ESP32-S3 连的是 F50 自己发出的 Wi-Fi 热点，所以 J3 必须保持供电：固件里 F50 上电默认开启，
+OTA 重启前会锁住控制引脚不让 F50 掉电；只有整板过流保护（4.5 A 持续 1.5 s）时才会关断 F50。
 
 ![PCB 预览](hardware/preview-pcb.webp)
 
