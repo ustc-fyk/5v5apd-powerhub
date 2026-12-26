@@ -40,6 +40,25 @@ Schematic, PCB and fabrication files live in [`hardware/`](hardware/):
 | `gerber.zip` | Gerber + drill files (for fabrication) |
 | `preview-pcb.webp` / `preview-schematic.webp` | Preview images |
 
+## Mechanical
+
+Enclosure and full-assembly 3D models live in [`mechanical/`](mechanical/), all as **STEP AP214** (millimetres, with colours); import directly into SolidWorks / Fusion 360 / FreeCAD:
+
+| File | Contents |
+| --- | --- |
+| `F50装配体.step` | Full assembly: bottom cover + top cover (slotted rounded variant) + mainboard bracket + fan + PCB (96 components), each in its assembled position |
+| `3D_PCB1.step` | Board-level 3D on its own; same revision as the one inside the assembly |
+| `F50底盖ourwork.step` | Thickened bottom cover: houses the PCB and a 30×30×7.5 fan, with four connector windows, side-wall vent slots, flexible fan locating posts and an intake sealing frame |
+| `F50上盖斜槽圆角ourwork.step` | Top cover (slotted rounded variant) |
+| `F50主板固定ourwork.step` | F50 mainboard bracket |
+| `风扇LD3007MS.step` | Fan (SHCHV LD3007MS, 30×30×7.5 mm, DC5V 0.20 A), modelled from the vendor drawing |
+
+Notes:
+
+- Two magnetic top-cover variants exist in the assembly but are suppressed in this configuration, so they are not included in the STEP.
+- The fan's outline, thickness and mounting holes follow the vendor drawing exactly; features the drawing does not dimension (airway diameter, hub, blade shape, corner radii) are estimated from product photos.
+- Native SolidWorks sources (`.SLDPRT` / `.SLDASM`) and older revisions are not tracked in this repository.
+
 ## Firmware
 
 ESP-IDF v5.5.7 project (FreeRTOS). Main modules:
@@ -113,6 +132,7 @@ Note: `/fan`, `/f50` and `/update` require no authentication — LAN use only.
 ```
 ├── main/            Firmware sources (ESP-IDF, with embedded fan.html control page)
 ├── hardware/        Schematic, PCB, Gerber, EasyEDA Pro project export
+├── mechanical/      Enclosure and full-assembly 3D models (STEP AP214)
 ├── docs/            上电前检查.html (pre-power-on checklist wizard for hand-soldered boards, open offline; Chinese UI)
 ├── tools/           ota_push.py (push OTA), chunk_flash.py (chunked serial flash)
 ├── partitions.csv   Partition table (dual OTA slots + rollback)

@@ -38,6 +38,25 @@ OTA 重启前会锁住控制引脚不让 F50 掉电；只有整板过流保护�
 | `gerber.zip` | Gerber + 钻孔文件（制板用） |
 | `preview-pcb.webp` / `preview-schematic.webp` | 预览图 |
 
+## 结构件
+
+外壳与整机装配的 3D 模型在 [`mechanical/`](mechanical/)，全部为 **STEP AP214**（单位 mm，带颜色），可直接导入 SolidWorks / Fusion 360 / FreeCAD 等：
+
+| 文件 | 内容 |
+| --- | --- |
+| `F50装配体.step` | 整机装配：底盖 + 上盖（斜槽圆角款）+ 主板固定 + 风扇 + PCB（96 个器件），各件保持装配位置 |
+| `3D_PCB1.step` | 单独的板级 3D，与整机中所用为同一版本 |
+| `F50底盖ourwork.step` | 加厚底盖：容纳 PCB 与 30×30×7.5 风扇，含四路对外开窗、侧壁通风槽、风扇弹性定位柱、进风密封框 |
+| `F50上盖斜槽圆角ourwork.step` | 上盖（斜槽圆角款） |
+| `F50主板固定ourwork.step` | F50 主板固定板 |
+| `风扇LD3007MS.step` | 风扇（SHCHV LD3007MS，30×30×7.5 mm，DC5V 0.20 A），按厂家图纸建模 |
+
+说明：
+
+- 装配体中另有两个磁吸上盖变体，在该配置下被抑制，未包含在 STEP 中。
+- 风扇模型的外形、厚度与安装孔严格按厂家图纸；图纸未标注的部分（风道直径、轮毂、叶形、角部圆角）按照片估算。
+- 原生 SolidWorks 源文件（`.SLDPRT` / `.SLDASM`）与历史版本未纳入仓库。
+
 ## 固件
 
 ESP-IDF v5.5.7 工程（FreeRTOS）。主要模块：
@@ -111,6 +130,7 @@ python3 tools/ota_push.py <板子IP>
 ```
 ├── main/            固件源码（ESP-IDF，含内嵌的 fan.html 控制页）
 ├── hardware/        原理图、PCB、Gerber、嘉立创EDA工程导出
+├── mechanical/      外壳与整机装配 3D 模型（STEP AP214）
 ├── docs/            上电前检查.html（手工焊接后的上电前检查向导，离线打开）
 ├── tools/           ota_push.py（推送 OTA）、chunk_flash.py（串口分块烧录）
 ├── partitions.csv   分区表（双 OTA 分区 + 回滚）
