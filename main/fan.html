@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>5V5APD 电源板</title>
+<style>
+body{font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:#fff;color:#111;
+  max-width:680px;margin:20px auto;padding:0 14px;line-height:1.6}
+h1{font-size:20px;margin:0 0 2px}
+h2{font-size:15px;margin:22px 0 4px;padding-bottom:2px;border-bottom:1px solid #999}
+.note{font-size:12px;color:#666}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;vertical-align:middle;padding:4px;border-bottom:1px solid #e2e2e2;font-size:14px;font-weight:normal}
+th{width:36%;color:#444}
+button{font:inherit;font-size:13px;padding:3px 12px;margin-left:8px;border:1px solid #888;border-radius:3px;
+  background:#f4f4f4;color:#111;cursor:pointer}
+button:hover{background:#e6e6e6}
+button:active{background:#d8d8d8}
+input[type=range]{width:240px;max-width:60%;vertical-align:middle}
+.bad{color:#b00020}
+#msg{color:#b00020;font-size:13px;min-height:1.3em;margin-top:10px}
+.chart-legend{font-size:12px;color:#333;margin:4px 0 6px}
+.chart-legend span{margin-right:14px;white-space:nowrap}
+.chart-legend i{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:4px}
+.chart-box{border:1px solid #e2e2e2;background:#fff}
+#chart{width:100%;height:480px;display:block;cursor:crosshair}
+.chart-views{margin:6px 0 2px}
+.chart-views button{margin:0 6px 0 0;padding:2px 10px;background:#fff}
+.chart-views button.on{background:#333;color:#fff;border-color:#333}
+</style>
+</head>
+<body>
+<h1>5V5APD 电源板</h1>
+<div class="note">ESP32-S3 控制页 · 每 0.5 秒自动刷新 · 最多同时 2 个页面访问（第 3 个打开会断开最早的那个）</div>
+
+<h2>电源（INA219 总输出）</h2>
+<table>
+  <tr><th>母线电压</th><td id="vbus">—</td></tr>
+  <tr><th>总电流</th><td id="cur">—</td></tr>
+  <tr><th>功率</th><td id="pwr">—</td></tr>
+  <tr><th>过流保护</th><td id="ocp">—</td></tr>
+</table>
+
+<h2>PD 快充输入（J1）</h2>
+<table>
+  <tr><th>PD 握手（PG 引脚）</th><td id="pd">—</td></tr>
+</table>
+
+<h2>F50 Type-C 输出（J3）</h2>
+<table>
+  <tr><th>输出</th><td><span id="f50">—</span><button id="f50Btn" type="button">—</button></td></tr>
+  <tr><th>铜板温度（NTC 探头）</th><td id="ntc">—</td></tr>
+</table>
+
+<h2>风扇（J4）</h2>
+<table>
+  <tr><th>风扇电源</th><td><span id="fanPow">—</span><button id="fanBtn" type="button">—</button></td></tr>
+  <tr><th>目标转速</th><td><input id="speed" type="range" min="0" max="100" step="1" value="0"><span id="speedText">0%</span></td></tr>
+  <tr><th>实际 PWM 占空比</th><td id="pwmText">0%</td></tr>
+  <tr><th>实测转速</th><td id="rpm">0 RPM</td></tr>
+</table>
+<div class="note">滑块 1–100% 线性对应 PWM 22–100%（4 线风扇低于约 20% 占空比会转转停停）；0 = 关闭风扇。</div>
+
+<h2>系统</h2>
+<table>
+  <tr><th>固件版本</th><td id="ver">—</td></tr>
+  <tr><th>运行时间</th><td id="uptime">—</td></tr>
+  <tr><th>Wi-Fi 信号</th><td id="rssi">—</td></tr>
+  <tr><th>IP 地址</th><td id="ip">—</td></tr>
+  <tr><th>复位原因</th><td id="reset">—</td></tr>
+  <tr><th>空闲内存</th><td id="heap">—</td></tr>
+  <tr><th>芯片温度（片内）</th><td id="temp">—</td></tr>
+</table>
+
+<h2>历史曲线</h2>
+<div class="chart-views" id="chartViews">
+  <button type="button" data-view="24h">24 小时</button>
+  <button type="button" data-view="1h">1 小时</button>
+  <button type="button" data-view="5m" class="on">5 分钟</button>
+</div>
+<div class="note" id="chartNote">网页打开时每 5 秒记录一次（平时 60 秒）· 最近 5 分钟 · 重启清空</div>
+<div class="chart-legend">
+  <span><i style="background:#2563eb"></i>功耗 (W)</span>
+  <span><i style="background:#16a34a"></i>风扇转速 (RPM)</span>
+  <span><i style="background:#dc2626"></i>NTC 温度 (°C)</span>
+</div>
+<div class="chart-box"><canvas id="chart"></canvas></div>
+
+<div id="msg"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = {
+  vbus: $('vbus'), cur: $('cur'), pwr: $('pwr'), ocp: $('ocp'),
+  pd: $('pd'),
+  f50: $('f50'), f50Btn: $('f50Btn'),
+  fanPow: $('fanPow'), fanBtn: $('fanBtn'), speed: $('speed'), speedText: $('speedText'),
+  pwmText: $('pwmText'), rpm: $('rpm'),
+  ver: $('ver'), uptime: $('uptime'), rssi: $('rssi'), ip: $('ip'),
+  reset: $('reset'), heap: $('heap'), temp: $('temp'), ntc: $('ntc'),
+  msg: $('msg'), chartNote: $('chartNote'),
+};
+
+const MIN_DUTY = 22;
+const RESET_NAMES = {
+  POWERON: '上电', EXT: '外部复位', SW: '软件复位（OTA/重启）', PANIC: '程序崩溃',
+  INT_WDT: '中断看门狗', TASK_WDT: '任务看门狗', WDT: '看门狗', DEEPSLEEP: '深睡唤醒',
+  BROWNOUT: '欠压复位', UNKNOWN: '未知',
+};
+
+let fan = { power: 0, duty: 0, rpm: 0, ina: 0, vbus_mv: 0, cur_ma: 0, pwr_mw: 0 };
+let f50 = { on: 0, pd: 0 };
+let sys = null;
+let speed = 0;
+let lastSpeed = 50;
+let dragging = false;
+let lastFanEdit = 0;
+let lastF50Edit = 0;
+let fanSeq = 0;
+let f50Seq = 0;
+let dutyTimer = null;
+const VHDR = { 'X-Viewer': '1' };
+let kicked = false;
+let pollTimer = null;
+let histTimer = null;
+
+function onKicked() {
+  if (kicked) return;
+  kicked = true;
+  if (pollTimer !== null) clearInterval(pollTimer);
+  if (histTimer !== null) clearInterval(histTimer);
+  pollTimer = null;
+  histTimer = null;
+  el.msg.textContent = '同时最多 2 个页面访问：本页已被新打开的页面断开。刷新本页可重新接入。';
+}
+
+function speedToDuty(s) {
+  if (s <= 0) return 0;
+  return Math.round(MIN_DUTY + (100 - MIN_DUTY) * (s - 1) / 99);
+}
+
+function dutyToSpeed(d) {
+  if (d <= 0) return 0;
+  if (d < MIN_DUTY) return 1;
+  return Math.round(1 + (d - MIN_DUTY) * 99 / (100 - MIN_DUTY));
+}
+
+function showSpeed() {
+  el.speedText.textContent = speed + '%';
+  el.pwmText.textContent = speedToDuty(speed) + '%';
+}
+
+function setSpeed(v) {
+  speed = v;
+  el.speed.value = v;
+  showSpeed();
+}
+
+function fmtCur(ma) {
+  return ma >= 1000 ? (ma / 1000).toFixed(2) + ' A' : ma + ' mA';
+}
+
+function fmtUptime(sec) {
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor(sec % 86400 / 3600);
+  const m = Math.floor(sec % 3600 / 60);
+  const s = sec % 60;
+  const p = (x) => String(x).padStart(2, '0');
+  return (d ? d + ' 天 ' : '') + p(h) + ':' + p(m) + ':' + p(s);
+}
+
+function renderFan() {
+  el.fanPow.textContent = fan.power ? '开启' : '关闭';
+  el.fanBtn.textContent = fan.power ? '关闭风扇' : '开启风扇';
+  el.rpm.textContent = fan.rpm + ' RPM';
+  if (fan.ina) {
+    el.vbus.textContent = (fan.vbus_mv / 1000).toFixed(2) + ' V';
+    el.cur.textContent = fmtCur(fan.cur_ma);
+    el.pwr.textContent = (fan.pwr_mw / 1000).toFixed(2) + ' W';
+  } else {
+    el.vbus.textContent = '—';
+    el.cur.textContent = '—';
+    el.pwr.textContent = '未检测到 INA219';
+  }
+  if (!dragging && Date.now() - lastFanEdit > 1500 && fan.duty !== speedToDuty(speed)) {
+    setSpeed(dutyToSpeed(fan.duty));
+  }
+  if (fan.power && speed > 0) lastSpeed = speed;
+}
+
+function renderF50() {
+  el.f50.textContent = f50.on ? '开启' : '关闭';
+  el.f50Btn.textContent = f50.on ? '关闭输出' : '开启输出';
+  el.pd.textContent = f50.pd ? '已就绪（5 V 握手成功）' : '未就绪';
+}
+
+function renderSys() {
+  if (!sys) return;
+  el.ver.textContent = sys.ver + '（' + sys.build + '）';
+  el.uptime.textContent = fmtUptime(sys.uptime_s);
+  el.rssi.textContent = sys.rssi === 0 ? '未连接' : sys.rssi + ' dBm';
+  el.ip.textContent = sys.ip;
+  el.reset.textContent = (RESET_NAMES[sys.reset] || sys.reset) + '（' + sys.reset + '）';
+  el.heap.textContent = (sys.heap / 1024).toFixed(1) + ' KB（历史最小 ' + (sys.heap_min / 1024).toFixed(1) + ' KB）';
+  el.temp.textContent = sys.chip_temp_ok ? sys.chip_temp.toFixed(1) + ' °C' : '不可用';
+  el.ntc.textContent = sys.ntc_ok ? sys.ntc_temp.toFixed(1) + ' °C' : '未接探头';
+
+  if (sys.ocp) {
+    el.ocp.textContent = '已动作：总电流超过 ' + (sys.ocp_limit / 1000).toFixed(2) + ' A，已关闭 F50 输出（重新开启 F50 可清除）';
+    el.ocp.className = 'bad';
+  } else {
+    el.ocp.textContent = '正常（阈值 ' + (sys.ocp_limit / 1000).toFixed(2) + ' A）';
+    el.ocp.className = '';
+  }
+}
+
+async function postFan(params) {
+  lastFanEdit = Date.now();
+  const mySeq = ++fanSeq;
+  try {
+    const r = await fetch('/fan?' + new URLSearchParams(params), { method: 'POST', headers: VHDR });
+    if (r.status === 503) { onKicked(); return; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    if (mySeq === fanSeq) { fan = data; renderFan(); }
+    if (!kicked) el.msg.textContent = '';
+  } catch (e) {
+    if (!kicked) el.msg.textContent = '控制请求失败：' + e.message;
+  }
+}
+
+async function postF50(params) {
+  lastF50Edit = Date.now();
+  const mySeq = ++f50Seq;
+  try {
+    const r = await fetch('/f50?' + new URLSearchParams(params), { method: 'POST', headers: VHDR });
+    if (r.status === 503) { onKicked(); return; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const data = await r.json();
+    if (mySeq === f50Seq) { f50 = data; renderF50(); }
+    if (!kicked) el.msg.textContent = '';
+  } catch (e) {
+    if (!kicked) el.msg.textContent = '控制请求失败：' + e.message;
+  }
+}
+
+function sendSpeed() {
+  dutyTimer = null;
+  if (speed > 0) {
+    lastSpeed = speed;
+    postFan({ power: 1, duty: speedToDuty(speed) });
+  } else {
+    postFan({ power: 0, duty: 0 });
+  }
+}
+
+el.speed.addEventListener('input', () => {
+  dragging = true;
+  speed = Number(el.speed.value);
+  showSpeed();
+  if (dutyTimer === null) dutyTimer = setTimeout(sendSpeed, 120);
+});
+el.speed.addEventListener('change', () => {
+  dragging = false;
+  speed = Number(el.speed.value);
+  if (dutyTimer !== null) { clearTimeout(dutyTimer); dutyTimer = null; }
+  sendSpeed();
+});
+
+el.fanBtn.addEventListener('click', () => {
+  if (fan.power) {
+    postFan({ power: 0 });
+  } else {
+    if (speed <= 0) setSpeed(lastSpeed);
+    lastSpeed = speed;
+    postFan({ power: 1, duty: speedToDuty(speed) });
+  }
+});
+
+el.f50Btn.addEventListener('click', () => {
+  postF50({ on: f50.on ? 0 : 1 });
+});
+
+let pollBusy = false;
+async function poll() {
+  if (kicked || document.hidden || pollBusy) return;
+  pollBusy = true;
+  const myFanSeq = fanSeq;
+  const myF50Seq = f50Seq;
+  try {
+    const [rf, r5, rs] = await Promise.all([
+      fetch('/fan', { cache: 'no-store', headers: VHDR }),
+      fetch('/f50', { cache: 'no-store', headers: VHDR }),
+      fetch('/status', { cache: 'no-store', headers: VHDR }),
+    ]);
+    if (rf.status === 503 || r5.status === 503 || rs.status === 503) { onKicked(); return; }
+    if (!rf.ok || !r5.ok || !rs.ok) throw new Error('HTTP');
+    const fanData = await rf.json();
+    const f50Data = await r5.json();
+    sys = await rs.json();
+    if (myFanSeq === fanSeq && Date.now() - lastFanEdit >= 1200) { fan = fanData; renderFan(); }
+    if (myF50Seq === f50Seq && Date.now() - lastF50Edit >= 1200) { f50 = f50Data; renderF50(); }
+    renderSys();
+    if (!kicked) el.msg.textContent = '';
+  } catch (e) {
+    if (!kicked) el.msg.textContent = '与板子连接断开，正在重试…';
+  } finally {
+    pollBusy = false;
+  }
+}
+pollTimer = setInterval(poll, 500);
+poll();
+
+// ===== 历史曲线（Star History 风格：白底、细线、图例、悬停十字线 + 数值提示） =====
+const chartEl = $('chart');
+const CH_H = 480;
+const CH_PAD_L = 48, CH_PAD_R = 12, CH_PAD_T = 8, CH_PAD_B = 22, CH_GAP = 16;
+const SERIES = [
+  { name: '功耗', unit: 'W', color: '#2563eb', val: (p) => p[1] === null ? null : p[1] / 1000, fmt: (v) => v.toFixed(2) + ' W', fixed: { max: 9, step: 3 } },
+  { name: '风扇转速', unit: 'RPM', color: '#16a34a', val: (p) => p[2], fmt: (v) => Math.round(v) + ' RPM', fixed: { max: 4000, step: 1000 } },
+  { name: 'NTC 温度', unit: '°C', color: '#dc2626', val: (p) => p[3] === null ? null : p[3] / 10, fmt: (v) => v.toFixed(1) + ' °C' },
+];
+const VIEWS = {
+  '24h': { span: 86400, note: '平时每 60 秒记录一次 · 最近 24 小时 · 重启清空' },
+  '1h': { span: 3600, note: '网页打开时每 5 秒记录一次（平时 60 秒）· 最近 1 小时 · 重启清空' },
+  '5m': { span: 300, note: '网页打开时每 5 秒记录一次（平时 60 秒）· 最近 5 分钟 · 重启清空' },
+};
+const hist = { view: '5m', pts: [], uptime: 0, lastT: 0, hover: -1, hoverY: 0, gen: 0 };
+const chartBase = document.createElement('canvas');
+let chartGeom = null;
+let chartBusy = false;
+let chartRaf = 0;
+
+function fmtAgo(sec) {
+  if (sec < 0) sec = 0;
+  if (sec < 60) return sec + ' 秒前';
+  if (sec < 3600) return Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒前';
+  return Math.floor(sec / 3600) + ' 小时 ' + Math.floor((sec % 3600) / 60) + ' 分前';
+}
+function tickLabel(k, step) {
+  if (k === 0) return '现在';
+  const a = k * step;
+  if (a >= 3600) {
+    const h = a / 3600;
+    return '-' + (Number.isInteger(h) ? h : h.toFixed(1)) + 'h';
+  }
+  if (a >= 60) {
+    const m = a / 60;
+    return '-' + (Number.isInteger(m) ? m : m.toFixed(1)) + 'm';
+  }
+  return '-' + a + 's';
+}
+
+function niceStep(range, target) {
+  const raw = range / target;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const norm = raw / mag;
+  return (norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10) * mag;
+}
+function tickDecimals(step) {
+  return Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+}
+function timeStep(span) {
+  const cands = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600];
+  for (const s of cands) {
+    if (span / s <= 5) return s;
+  }
+  return 21600;
+}
+
+function chartCanvasSize() {
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(chartEl.clientWidth, 200);
+  const pw = Math.round(W * dpr);
+  const ph = Math.round(CH_H * dpr);
+  if (chartEl.width !== pw || chartEl.height !== ph) { chartEl.width = pw; chartEl.height = ph; }
+  if (chartBase.width !== pw || chartBase.height !== ph) { chartBase.width = pw; chartBase.height = ph; }
+  return { W, dpr };
+}
+
+function drawBase() {
+  const { W, dpr } = chartCanvasSize();
+  const g = chartBase.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, CH_H);
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, W, CH_H);
+  const pts = hist.pts;
+  chartGeom = null;
+  if (!pts.length) {
+    g.fillStyle = '#888';
+    g.font = '13px system-ui,sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('等待采样数据…', W / 2, CH_H / 2);
+    return;
+  }
+  const span = VIEWS[hist.view].span;
+  const x1 = hist.uptime > 0 ? hist.uptime : pts[pts.length - 1][0];
+  const x0 = x1 - span;
+  const plotL = CH_PAD_L, plotW = W - CH_PAD_L - CH_PAD_R;
+  const mapX = (t) => plotL + (t - x0) / (x1 - x0) * plotW;
+  const n = SERIES.length;
+  const panelH = (CH_H - CH_PAD_T - CH_PAD_B - CH_GAP * (n - 1)) / n;
+  const panels = [];
+  for (let i = 0; i < n; i++) {
+    const top = CH_PAD_T + i * (panelH + CH_GAP);
+    const bottom = top + panelH;
+    const vals = pts.map((p) => SERIES[i].val(p));
+    let mn = Infinity, mx = -Infinity, cnt = 0;
+    for (const v of vals) {
+      if (v === null) continue;
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+      cnt++;
+    }
+    const pn = { top, bottom, vals, cnt, yMin: 0, yMax: 1, mapY: null };
+    panels.push(pn);
+
+    if (cnt === 0) {
+      g.fillStyle = '#999';
+      g.font = '11px system-ui,sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText(i === 2 ? '未接探头 / 无数据' : '无数据', W / 2, (top + bottom) / 2);
+      g.fillStyle = SERIES[i].color;
+      g.textAlign = 'left';
+      g.fillText(SERIES[i].name + ' (' + SERIES[i].unit + ')', plotL + 6, top + 9);
+      continue;
+    }
+    let yMin, yMax, step;
+    const fx = SERIES[i].fixed;
+    if (fx && mx <= fx.max) {
+      yMin = 0;
+      yMax = fx.max;
+      step = fx.step;
+    } else {
+      let lo = mn, hi = mx;
+      if (hi - lo < 1e-9) {
+        const pad = Math.max(Math.abs(hi) * 0.05, 0.5);
+        lo -= pad;
+        hi += pad;
+      } else {
+        const pad = (hi - lo) * 0.15;
+        lo -= pad;
+        hi += pad;
+      }
+      if (mn >= 0 && lo < 0) lo = 0;
+      step = niceStep(hi - lo, 3);
+      yMin = Math.floor(lo / step) * step;
+      yMax = Math.ceil(hi / step) * step;
+    }
+    const dec = tickDecimals(step);
+    const mapY = (v) => bottom - (v - yMin) / (yMax - yMin) * (bottom - top);
+    pn.yMin = yMin;
+    pn.yMax = yMax;
+    pn.mapY = mapY;
+
+    g.font = '10px system-ui,sans-serif';
+    g.textBaseline = 'middle';
+    g.textAlign = 'right';
+    for (let v = yMin; v <= yMax + step * 1e-6; v += step) {
+      const y = Math.round(mapY(v)) + 0.5;
+      g.strokeStyle = '#ececec';
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(plotL, y);
+      g.lineTo(plotL + plotW, y);
+      g.stroke();
+      g.fillStyle = '#666';
+      g.fillText(v.toFixed(dec), plotL - 6, y);
+    }
+
+    g.save();
+    g.beginPath();
+    g.rect(plotL, top - 2, plotW, bottom - top + 4);
+    g.clip();
+    g.strokeStyle = SERIES[i].color;
+    g.lineWidth = 1.6;
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    g.beginPath();
+    let started = false;
+    for (let k = 0; k < pts.length; k++) {
+      const v = vals[k];
+      if (v === null) { started = false; continue; }
+      const x = mapX(pts[k][0]);
+      const y = mapY(v);
+      if (started) g.lineTo(x, y);
+      else { g.moveTo(x, y); started = true; }
+    }
+    g.stroke();
+    g.restore();
+
+    g.font = '11px system-ui,sans-serif';
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    g.fillStyle = SERIES[i].color;
+    g.fillText(SERIES[i].name + ' (' + SERIES[i].unit + ')', plotL + 6, top + 9);
+  }
+
+  // 横轴时间刻度（相对现在，画在最下面）
+  const stepT = timeStep(span);
+  g.font = '10px system-ui,sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.fillStyle = '#666';
+  for (let k = 0; k * stepT <= span; k++) {
+    const t = x1 - k * stepT;
+    const label = tickLabel(k, stepT);
+    const half = g.measureText(label).width / 2;
+    const x = Math.min(Math.max(mapX(t), plotL + half + 2), plotL + plotW - half - 2);
+    g.fillText(label, x, CH_H - 5);
+  }
+  chartGeom = { W, x0, x1, plotL, plotW, mapX, panels };
+}
+
+function paintChart() {
+  const { W, dpr } = chartCanvasSize();
+  const g = chartEl.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, CH_H);
+  g.drawImage(chartBase, 0, 0, W, CH_H);
+  if (!chartGeom || hist.hover < 0 || hist.hover >= hist.pts.length) return;
+  const G = chartGeom;
+  const p = hist.pts[hist.hover];
+  const x = G.mapX(p[0]);
+  g.strokeStyle = 'rgba(0,0,0,0.3)';
+  g.lineWidth = 1;
+  g.setLineDash([3, 3]);
+  g.beginPath();
+  g.moveTo(x, CH_PAD_T);
+  g.lineTo(x, CH_H - CH_PAD_B);
+  g.stroke();
+  g.setLineDash([]);
+  for (let i = 0; i < SERIES.length; i++) {
+    const pn = G.panels[i];
+    const v = pn.vals[hist.hover];
+    if (v === null || pn.cnt === 0) continue;
+    g.fillStyle = SERIES[i].color;
+    g.beginPath();
+    g.arc(x, pn.mapY(v), 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  const rows = [{ text: fmtAgo((hist.uptime || p[0]) - p[0]) + '（上电 ' + fmtUptime(p[0]) + '）', dot: null, color: '#555' }];
+  for (const s of SERIES) {
+    const v = s.val(p);
+    rows.push({ text: s.name + '  ' + (v === null ? '无数据' : s.fmt(v)), dot: s.color, color: '#111' });
+  }
+  g.font = '11px system-ui,sans-serif';
+  let tw = 0;
+  for (const r of rows) tw = Math.max(tw, g.measureText(r.text).width);
+  const bw = Math.ceil(tw) + 26;
+  const bh = 10 + rows.length * 15;
+  let bx = x + 12;
+  if (bx + bw > W - 4) bx = x - 12 - bw;
+  if (bx < 4) bx = 4;
+  let by = hist.hoverY - bh / 2;
+  if (by < 2) by = 2;
+  if (by + bh > CH_H - 2) by = CH_H - 2 - bh;
+  g.fillStyle = 'rgba(255,255,255,0.96)';
+  g.fillRect(bx, by, bw, bh);
+  g.strokeStyle = '#ccc';
+  g.lineWidth = 1;
+  g.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  let ly = by + 14;
+  for (const r of rows) {
+    if (r.dot) {
+      g.fillStyle = r.dot;
+      g.beginPath();
+      g.arc(bx + 10, ly, 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = r.color;
+    g.fillText(r.text, bx + 18, ly);
+    ly += 15;
+  }
+}
+
+function drawChart() {
+  drawBase();
+  paintChart();
+}
+
+chartEl.addEventListener('mousemove', (e) => {
+  if (!chartGeom || !hist.pts.length) return;
+  const rect = chartEl.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  if (mx < CH_PAD_L || mx > chartGeom.W - CH_PAD_R) {
+    if (hist.hover !== -1) { hist.hover = -1; paintChart(); }
+    return;
+  }
+  const t = chartGeom.x0 + (mx - CH_PAD_L) / chartGeom.plotW * (chartGeom.x1 - chartGeom.x0);
+  const pts = hist.pts;
+  let lo = 0, hi = pts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pts[mid][0] < t) lo = mid + 1;
+    else hi = mid;
+  }
+  let idx = lo;
+  if (lo > 0 && Math.abs(pts[lo - 1][0] - t) <= Math.abs(pts[lo][0] - t)) idx = lo - 1;
+  hist.hover = idx;
+  hist.hoverY = my;
+  if (!chartRaf) chartRaf = requestAnimationFrame(() => { chartRaf = 0; paintChart(); });
+});
+chartEl.addEventListener('mouseleave', () => {
+  hist.hover = -1;
+  paintChart();
+});
+window.addEventListener('resize', drawChart);
+
+const viewBtns = Array.from(document.querySelectorAll('#chartViews button'));
+for (const b of viewBtns) {
+  b.addEventListener('click', () => {
+    const v = b.dataset.view;
+    if (!VIEWS[v] || v === hist.view) return;
+    hist.view = v;
+    hist.pts = [];
+    hist.uptime = 0;
+    hist.lastT = 0;
+    hist.hover = -1;
+    hist.gen++;
+    for (const x of viewBtns) x.classList.toggle('on', x === b);
+    el.chartNote.textContent = VIEWS[v].note;
+    drawChart();
+    fetchHistory(true);
+  });
+}
+
+async function fetchHistory(full) {
+  if (chartBusy || document.hidden || kicked) return;
+  chartBusy = true;
+  const gen = hist.gen;
+  let retryFull = false;
+  try {
+    const span = VIEWS[hist.view].span;
+    const inc = !full && hist.lastT > 0;
+    const r = await fetch('/history?span=' + span + (inc ? '&since=' + hist.lastT : ''), { cache: 'no-store', headers: VHDR });
+    if (r.status === 503) { onKicked(); return; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    if (gen !== hist.gen) return;
+    const now = d.uptime >>> 0;
+    const pts = d.pts || [];
+    if (inc && (now + 2 < hist.uptime || now < hist.lastT)) {
+      // 板子重启过（开机秒数变小）：清空后重新全量拉取
+      hist.pts = [];
+      hist.uptime = 0;
+      hist.lastT = 0;
+      hist.hover = -1;
+      retryFull = true;
+      return;
+    }
+    if (inc) {
+      for (const p of pts) {
+        if (hist.pts.length && p[0] <= hist.pts[hist.pts.length - 1][0]) continue;
+        hist.pts.push(p);
+      }
+    } else {
+      hist.pts = pts;
+    }
+    hist.uptime = now;
+    const minT = now - span;
+    let removed = 0;
+    while (hist.pts.length && hist.pts[0][0] < minT) { hist.pts.shift(); removed++; }
+    if (hist.hover >= 0) {
+      hist.hover -= removed;
+      if (hist.hover < 0 || hist.hover >= hist.pts.length) hist.hover = -1;
+    }
+    hist.lastT = hist.pts.length ? hist.pts[hist.pts.length - 1][0] : 0;
+    el.chartNote.textContent = VIEWS[hist.view].note;
+    drawChart();
+  } catch (e) {
+    if (!kicked) el.chartNote.textContent = '历史数据获取失败，正在重试…';
+  } finally {
+    chartBusy = false;
+    if (gen !== hist.gen || retryFull) fetchHistory(true);
+  }
+}
+
+drawChart();
+fetchHistory(true);
+histTimer = setInterval(() => fetchHistory(false), 2000);
+</script>
+</body>
+</html>

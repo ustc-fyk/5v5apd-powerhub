@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5V5APD 上电前检查 · 一步步跟着量</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{font-family:system-ui,-apple-system,"Noto Sans CJK SC","WenQuanYi Micro Hei","Microsoft YaHei",sans-serif;background:#eef2f6;color:#0f172a;-webkit-font-smoothing:antialiased}
+  header{position:sticky;top:0;z-index:10;background:#0f172a;color:#fff;padding:10px 16px 0}
+  .htop{display:flex;align-items:center;gap:14px;flex-wrap:wrap;max-width:1500px;margin:0 auto}
+  .htitle{font-weight:800;font-size:16px;letter-spacing:.5px}
+  .hstep{font-size:13px;color:#cbd5e1}
+  .hstep b{color:#fff}
+  .hspacer{flex:1}
+  #resetBtn{background:#1e293b;color:#cbd5e1;border:1px solid #334155;border-radius:8px;padding:5px 10px;font-size:12.5px;cursor:pointer}
+  #resetBtn:hover{background:#334155}
+  .bar{height:4px;background:#1e293b;margin:9px auto 0;max-width:1500px;border-radius:2px;overflow:hidden}
+  #barfill{height:100%;width:0%;background:#22c55e;transition:width .25s}
+  main{display:grid;grid-template-columns:minmax(360px,470px) 1fr;gap:14px;padding:14px 16px;max-width:1500px;margin:0 auto;align-items:start}
+  @media (max-width:980px){main{grid-template-columns:1fr}}
+  .card{background:#fff;border-radius:16px;padding:16px 18px;box-shadow:0 2px 10px rgba(15,23,42,.08);display:flex;flex-direction:column;gap:11px;min-height:430px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .chip{display:inline-flex;align-items:center;padding:3px 11px;border-radius:999px;font-size:12.5px;font-weight:700;white-space:nowrap}
+  .chip.meter{background:#e2e8f0;color:#334155}
+  h2{margin:0;font-size:20px;line-height:1.35}
+  .probes{display:flex;flex-direction:column;gap:6px}
+  .prow{display:flex;align-items:flex-start;gap:8px;padding:6px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:15px;line-height:1.45}
+  .dot{flex:0 0 auto;min-width:26px;height:24px;padding:0 6px;border-radius:12px;color:#fff;font-weight:800;font-size:13px;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
+  .expect{background:#ecfdf5;border:1.5px solid #a7f3d0;border-radius:12px;padding:9px 14px 10px}
+  .elabel{font-size:11.5px;color:#059669;font-weight:700;letter-spacing:1px}
+  .eval{font-size:21px;font-weight:800;color:#065f46;line-height:1.35;margin-top:1px}
+  .esub{font-size:13.5px;color:#475569;line-height:1.5;margin-top:3px}
+  ul.notes{margin:0;padding-left:19px;font-size:14px;color:#334155;line-height:1.6}
+  ul.notes li{margin:1px 0}
+  .bad{display:none;background:#fef2f2;border:1.5px solid #fecaca;border-radius:12px;padding:9px 14px;font-size:14.5px;color:#7f1d1d;line-height:1.55}
+  .bad.show{display:block}
+  .bad b{display:block;margin-bottom:2px;color:#b91c1c}
+  .nav{display:flex;gap:8px;margin-top:auto;padding-top:6px;align-items:center}
+  .grow{flex:1}
+  .btn{border:0;border-radius:10px;padding:11px 14px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit}
+  .btn.primary{background:#16a34a;color:#fff;flex:1}
+  .btn.primary:hover{background:#15803d}
+  .btn.warn{background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5}
+  .btn.warn:hover{background:#fecaca}
+  .btn.ghost{background:#e2e8f0;color:#334155}
+  .btn.ghost:hover{background:#cbd5e1}
+  .btn:disabled{opacity:.35;cursor:default}
+  .mapwrap{position:relative;background:#fff;border-radius:16px;box-shadow:0 2px 10px rgba(15,23,42,.08);padding:8px 10px 10px}
+  .maptop{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:#64748b;padding:2px 4px 6px;gap:8px}
+  .maptop button{background:#e2e8f0;color:#334155;border:0;border-radius:8px;padding:5px 10px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit}
+  .maptop button:hover{background:#cbd5e1}
+  .svgbox{position:relative}
+  #map{width:100%;height:clamp(360px,64vh,800px);background:#f8fafc;border-radius:12px;display:block;user-select:none}
+  .legend{position:absolute;left:10px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+  .legend:empty{display:none}
+  .lg{display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.92);border:1px solid #e2e8f0;border-radius:999px;padding:2px 9px 2px 6px;font-size:12px;font-weight:700;color:#334155}
+  .lg i{width:11px;height:11px;border-radius:50%;display:inline-block}
+  .board{fill:#eef4fa;stroke:#1e293b;stroke-width:1.6;vector-effect:non-scaling-stroke}
+  .comp{fill:#dfe7f0;stroke:#b6c3d3;stroke-width:1;vector-effect:non-scaling-stroke}
+  .pad{fill:#7c90a8}
+  .hl{stroke-width:2.4;vector-effect:non-scaling-stroke;fill-opacity:.07}
+  .lbl{font-size:var(--fs,14px);font-weight:600;fill:#3f4f63;paint-order:stroke;stroke:#f8fafc;stroke-width:calc(var(--fs,14px) * .32);stroke-linejoin:round;pointer-events:none}
+  .lbl.lt{font-size:var(--fsb,18px);font-weight:800}
+  .mtag{font-weight:800;paint-order:stroke;stroke:#fff;stroke-linejoin:round;pointer-events:none}
+  .mk{animation:pulse 1.3s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+  #ov{max-width:1500px;margin:0 auto 30px;padding:0 16px}
+  #ov summary{cursor:pointer;font-size:14px;font-weight:700;color:#334155;padding:8px 12px;background:#fff;border-radius:12px;box-shadow:0 1px 4px rgba(15,23,42,.06);user-select:none}
+  #ovlist{margin-top:8px;background:#fff;border-radius:12px;box-shadow:0 1px 4px rgba(15,23,42,.06);padding:8px 12px 12px;display:flex;flex-direction:column;gap:1px}
+  .ovph{font-size:12px;font-weight:800;letter-spacing:.5px;margin:9px 0 3px}
+  .ovitem{display:flex;gap:7px;font-size:13.5px;color:#475569;padding:3px 6px;border-radius:7px;cursor:pointer;line-height:1.4}
+  .ovitem:hover{background:#f1f5f9}
+  .ovst{flex:0 0 14px;text-align:center;font-weight:800}
+  .ovitem.done{color:#15803d}
+  .ovitem.cur{background:#eff6ff;color:#1d4ed8;font-weight:700}
+  .donebig{font-size:44px;line-height:1;color:#16a34a}
+</style>
+</head>
+<body>
+<header>
+  <div class="htop">
+    <div class="htitle">5V5APD · 上电前检查</div>
+    <div class="hstep">第 <b id="curNo">1</b> / <span id="totNo">–</span> 步 · 已完成 <b id="doneNo">0</b></div>
+    <div class="hspacer"></div>
+    <button id="resetBtn">重置进度</button>
+  </div>
+  <div class="bar"><div id="barfill"></div></div>
+</header>
+<main>
+  <section class="card" id="card"></section>
+  <section class="mapwrap">
+    <div class="maptop">
+      <span>顶视图（和实物同方向：J1 在左，J4 在右，J3 在下）</span>
+      <button id="fullBtn">看整板</button>
+    </div>
+    <div class="svgbox">
+      <svg id="map" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet">
+        <g id="gBase"></g>
+        <g id="gHL"></g>
+        <g id="gLabels"></g>
+        <g id="gMarks"></g>
+      </svg>
+      <div class="legend" id="legend"></div>
+    </div>
+  </section>
+</main>
+<details id="ov">
+  <summary>所有步骤一览（点任意一步可跳转）</summary>
+  <div id="ovlist"></div>
+</details>
+<script>
+'use strict';
+const BOARD_PTS = [[-31.5,1957.0],[-31.5,194.9],[-27.0,148.8],[-13.5,104.5],[8.3,63.6],[37.7,27.8],[73.5,-1.5],[114.3,-23.4],[158.6,-36.8],[204.7,-41.3],[334.6,-41.3],[334.6,259.8],[1043.3,259.8],[1043.3,-41.3],[1496.1,-41.3],[1511.4,-39.8],[1526.2,-35.3],[1539.8,-28.1],[1551.7,-18.3],[1561.5,-6.3],[1568.8,7.3],[1573.3,22.0],[1574.8,37.4],[1574.8,1220.5],[1575.6,1228.2],[1577.8,1235.5],[1581.4,1242.3],[1586.3,1248.3],[1592.3,1253.2],[1599.1,1256.8],[1606.5,1259.1],[1614.2,1259.8],[2787.4,1259.8],[2802.8,1261.4],[2817.5,1265.8],[2831.1,1273.1],[2843.1,1282.9],[2852.9,1294.8],[2860.1,1308.5],[2864.6,1323.2],[2866.1,1338.6],[2866.1,2009.8],[2861.6,2055.9],[2848.2,2100.2],[2826.3,2141.1],[2797.0,2176.9],[2761.2,2206.3],[2720.3,2228.1],[2676.0,2241.5],[2629.9,2246.1],[1098.6,2246.1],[1098.6,1924.7],[578.6,1924.7],[578.6,2246.1],[219.7,2246.1],[219.7,1957.0]];
+const RAW = [["C10",146.9,295.3,[["2",107.5,295.3,180,0,55.5,53.1,1],["1",186.2,295.3,180,0,55.5,53.1,1]]],["C11",146.9,418.7,[["2",107.5,418.7,180,0,55.5,53.1,1],["1",186.2,418.7,180,0,55.5,53.1,1]]],["C13",167.3,1584.6,[["2",128,1584.6,180,0,55.5,53.1,1],["1",206.7,1584.6,180,0,55.5,53.1,1]]],["C14",403.5,1771.7,[["2",364.2,1771.7,180,0,55.5,53.1,1],["1",442.9,1771.7,180,0,55.5,53.1,1]]],["C15",226.4,1771.7,[["2",187,1771.7,180,0,55.5,53.1,1],["1",265.7,1771.7,180,0,55.5,53.1,1]]],["C16",1230.3,1486.2,[["2",1269.7,1486.2,0,0,55.5,53.1,1],["1",1190.9,1486.2,0,0,55.5,53.1,1]]],["C17",698.8,1663.4,[["2",738.2,1663.4,0,0,55.5,53.1,1],["1",659.4,1663.4,0,0,55.5,53.1,1]]],["C18",2283.5,1417.3,[["2",2283.5,1378,90,0,55.5,53.1,1],["1",2283.5,1456.7,90,0,55.5,53.1,1]]],["C19",2303.1,1781.5,[["2",2342.5,1781.5,0,0,55.5,53.1,1],["1",2263.8,1781.5,0,0,55.5,53.1,1]]],["C20",1230.3,1752.0,[["2",1230.3,1712.6,90,0,55.5,53.1,1],["1",1230.3,1791.3,90,0,55.5,53.1,1]]],["C21",413.4,1220.5,[["2",374,1220.5,180,0,55.5,53.1,1],["1",452.8,1220.5,180,0,55.5,53.1,1]]],["C23",502.0,1318.9,[["2",541.3,1318.9,0,0,55.5,53.1,1],["1",462.6,1318.9,0,0,55.5,53.1,1]]],["C24",502.0,1417.3,[["2",541.3,1417.3,0,0,55.5,53.1,1],["1",462.6,1417.3,0,0,55.5,53.1,1]]],["C28",698.8,1427.2,[["2",738.2,1427.2,0,0,55.5,53.1,1],["1",659.4,1427.2,0,0,55.5,53.1,1]]],["C30",2007.9,1417.3,[["2",2007.9,1456.7,270,0,55.5,53.1,1],["1",2007.9,1378,270,0,55.5,53.1,1]]],["C31",2145.7,1633.9,[["2",2145.7,1673.2,270,0,55.5,53.1,1],["1",2145.7,1594.5,270,0,55.5,53.1,1]]],["C34",2480.3,1387.3,[["2",2440.9,1387.3,180,0,55.5,53.1,1],["1",2519.7,1387.3,180,0,55.5,53.1,1]]],["D2",1220.5,57.1,[["2",1220.5,15.7,90,0,39.4,55.1,1],["1",1220.5,98.4,90,0,39.4,55.1,1]]],["D3",344.5,1318.9,[["2",297,1318.9,180,0,31.5,31.5,1],["1",391.9,1318.9,180,0,31.5,31.5,1]]],["D4",344.5,1417.3,[["2",297,1417.3,180,0,31.5,31.5,1],["1",391.9,1417.3,180,0,31.5,31.5,1]]],["D5",1338.6,1889.8,[["2",1291.1,1889.8,180,0,31.5,31.5,1],["1",1386,1889.8,180,0,31.5,31.5,1]]],["D6",1496.1,1889.8,[["2",1543.5,1889.8,0,0,31.5,31.5,1],["1",1448.6,1889.8,0,0,31.5,31.5,1]]],["D7",856.3,1663.4,[["2",903.7,1663.4,0,0,31.5,31.5,1],["1",808.9,1663.4,0,0,31.5,31.5,1]]],["D8",354.3,1889.8,[["2",401.8,1889.8,0,0,31.5,31.5,1],["1",306.9,1889.8,0,0,31.5,31.5,1]]],["R34",2480.3,1663.4,[["2",2519.7,1663.4,0,0,44.6,54.2,1],["1",2440.9,1663.4,0,0,44.6,54.2,1]]],["RS1",1043.3,1328.7,[["1",922.6,1328.7,0,0,78.7,129.9,1],["2",1164,1328.7,0,0,78.7,129.9,1]]],["SW1",1342.5,478.3,[["2",1498,478.3,0,0,59.1,39.4,1],["1",1187,478.3,0,0,59.1,39.4,1]]],["SW2",1342.5,659.4,[["2",1498,659.4,0,0,59.1,39.4,1],["1",1187,659.4,0,0,59.1,39.4,1]]],["U3",1348.4,905.5,[["1",1231.5,815,180,0,98.4,43.3,1],["2",1231.5,905.5,180,0,98.4,43.3,1],["3",1231.5,996.1,180,0,98.4,43.3,1],["4",1465.4,905.5,180,0,92.1,141.7,1]]],["U5",698.8,1545.3,[["1",661.4,1590.7,0,0,19.3,45.6,1],["2",698.8,1590.7,0,0,19.3,45.6,1],["3",736.2,1590.7,0,0,19.3,45.6,1],["4",736.2,1499.9,0,0,19.3,46.3,1],["5",661.4,1499.9,0,0,19.3,46.3,1]]],["U7",2145.7,1417.3,[["1",2191.1,1454.7,90,0,19.3,45.6,1],["2",2191.1,1417.3,90,0,19.3,45.6,1],["3",2191.1,1379.9,90,0,19.3,45.6,1],["4",2100.2,1379.9,90,0,19.3,46.3,1],["5",2100.2,1454.7,90,0,19.3,46.3,1]]],["U8",2293.3,1633.9,[["1",2255.9,1679.3,0,0,19.3,45.6,1],["2",2293.3,1679.3,0,0,19.3,45.6,1],["3",2330.7,1679.3,0,0,19.3,45.6,1],["4",2330.7,1588.4,0,0,19.3,46.3,1],["5",2255.9,1588.4,0,0,19.3,46.3,1]]],["U12",2480.3,1545.3,[["5",2531.5,1507.9,180,0,43.3,23.6,1],["4",2531.5,1582.7,180,0,43.3,23.6,1],["3",2429.1,1582.7,180,0,43.3,23.6,1],["2",2429.1,1545.3,180,0,43.3,23.6,1],["1",2429.1,1507.9,180,0,43.3,23.6,1]]],["C1",1338.6,1151.6,[["1",1208.7,1151.6,0,0,78.7,110.2,1],["2",1468.5,1151.6,0,0,78.7,110.2,1]]],["C32",1752.0,1417.3,[["1",1622,1417.3,0,0,78.7,110.2,1],["2",1881.9,1417.3,0,0,78.7,110.2,1]]],["H1",1881.9,2111.0,[["5",1759.8,2177,0,0,39.4,110.2,1],["4",2003.9,2177,0,0,39.4,110.2,1],["3",1931.1,2045.1,270,0,66.9,23.6,1],["2",1881.9,2045.1,270,0,66.9,23.6,1],["1",1832.7,2045.1,270,0,66.9,23.6,1]]],["J2",838.6,1954.7,[["1",700.8,1778.1,0,0,39.4,118.1,1],["2",799.2,1778.1,0,0,39.4,118.1,1],["3",877.9,1778.1,0,0,39.4,118.1,1],["4",976.4,1778.1,0,0,39.4,118.1,1],["5",530,2131.4,0,0,72.4,78.7,1],["6",1147.2,2131.4,0,0,72.4,78.7,1],["6",1100.4,1855.8,0,2,2.88,113.4,0],["5",576.8,1855.8,0,2,2.88,113.4,0]]],["J4",2715,1820,[["2",2734.7,1896.3,180,0,23.6,61,1],["1",2774,1896.3,180,0,23.6,61,1],["4",2655.9,1896.3,180,0,23.6,61,1],["3",2695.3,1896.3,180,0,23.6,61,1],["6",2825.2,1743.7,180,0,47.2,70.9,1],["5",2604.8,1743.7,180,0,47.2,70.9,1]]],["J6",370,2100,[["4",293.7,2029.1,270,0,47.2,70.9,1],["3",293.7,2170.9,270,0,47.2,70.9,1],["2",446.3,2119.7,270,0,23.6,61,1],["1",446.3,2080.3,270,0,23.6,61,1]]],["J1",103.2,1330.7,[["B12",183.9,1222.4,270,0,35.4,47.2,1],["B9",183.9,1270.9,270,0,31.5,47.2,1],["A5",183.9,1311,270,0,27.6,47.2,1],["B5",183.9,1350.4,270,0,27.6,47.2,1],["A9",183.9,1390.6,270,0,31.5,47.2,1],["A12",183.9,1439,270,0,35.4,47.2,1],["4",22.5,1500.8,270,1,1,78.7,0],["3",22.5,1160.6,270,1,1,78.7,0],["2",168.2,1500.8,270,1,1,78.7,0],["1",168.2,1160.6,270,1,1,78.7,0]]],["J3",1417.3,2109.4,[["B12",1309.1,2028.7,0,0,35.4,47.2,1],["B9",1357.5,2028.7,0,0,31.5,47.2,1],["A5",1397.6,2028.7,0,0,27.6,47.2,1],["B5",1437,2028.7,0,0,27.6,47.2,1],["A9",1477.2,2028.7,0,0,31.5,47.2,1],["A12",1525.6,2028.7,0,0,35.4,47.2,1],["4",1587.4,2190.1,0,1,1,78.7,0],["3",1247.2,2190.1,0,1,1,78.7,0],["2",1587.4,2044.4,0,1,1,78.7,0],["1",1247.2,2044.4,0,1,1,78.7,0]]],["U1",689,648,[["1",344.5,297.8,0,0,59.1,35.4,1],["2",344.5,347.8,0,0,59.1,35.4,1],["3",344.5,397.8,0,0,59.1,35.4,1],["4",344.5,447.8,0,0,59.1,35.4,1],["5",344.5,497.8,0,0,59.1,35.4,1],["6",344.5,547.8,0,0,59.1,35.4,1],["7",344.5,597.8,0,0,59.1,35.4,1],["8",344.5,647.8,0,0,59.1,35.4,1],["9",344.5,697.8,0,0,59.1,35.4,1],["10",344.5,747.8,0,0,59.1,35.4,1],["11",344.5,797.8,0,0,59.1,35.4,1],["12",344.5,847.8,0,0,59.1,35.4,1],["13",344.5,897.8,0,0,59.1,35.4,1],["14",344.5,947.8,0,0,59.1,35.4,1],["15",414,998.2,90,0,59.1,35.4,1],["16",464,998.2,90,0,59.1,35.4,1],["17",514,998.2,90,0,59.1,35.4,1],["18",564,998.2,90,0,59.1,35.4,1],["19",614,998.2,90,0,59.1,35.4,1],["20",664,998.2,90,0,59.1,35.4,1],["21",714,998.2,90,0,59.1,35.4,1],["22",764,998.2,90,0,59.1,35.4,1],["23",814,998.2,90,0,59.1,35.4,1],["24",864,998.2,90,0,59.1,35.4,1],["25",914,998.2,90,0,59.1,35.4,1],["26",964,997,90,0,59.1,35.4,1],["27",1033.5,947.8,180,0,59.1,35.4,1],["28",1033.5,897.8,180,0,59.1,35.4,1],["29",1033.5,847.8,180,0,59.1,35.4,1],["30",1033.5,797.8,180,0,59.1,35.4,1],["31",1033.5,747.8,180,0,59.1,35.4,1],["32",1033.5,697.8,180,0,59.1,35.4,1],["33",1033.5,647.8,180,0,59.1,35.4,1],["34",1033.5,597.8,180,0,59.1,35.4,1],["35",1033.5,547.8,180,0,59.1,35.4,1],["36",1033.5,497.8,180,0,59.1,35.4,1],["37",1033.5,447.8,180,0,59.1,35.4,1],["38",1033.5,397.8,180,0,59.1,35.4,1],["39",1033.5,347.8,180,0,59.1,35.4,1],["40",1033.5,297.8,180,0,59.1,35.4,1],["41",685.1,656.9,90,0,35.4,35.4,1],["41",629.9,656.9,90,0,35.4,35.4,1],["41",574.8,656.9,90,0,35.4,35.4,1],["41",574.8,546.6,90,0,35.4,35.4,1],["41",629.9,546.6,90,0,35.4,35.4,1],["41",685.1,546.6,90,0,35.4,35.4,1],["41",685.1,601.7,90,0,35.4,35.4,1],["41",574.8,601.7,90,0,35.4,35.4,1],["41",629.9,601.7,90,0,35.4,35.4,1]]],["U2",423.2,1584.6,[["10",305.1,1663.4,180,0,59.1,23.6,1],["9",305.1,1624,180,0,59.1,23.6,1],["8",305.1,1584.6,180,0,59.1,23.6,1],["7",305.1,1545.3,180,0,59.1,23.6,1],["6",305.1,1505.9,180,0,59.1,23.6,1],["5",541.3,1505.9,180,0,59.1,23.6,1],["4",541.3,1545.3,180,0,59.1,23.6,1],["3",541.3,1584.6,180,0,59.1,23.6,1],["2",541.3,1624,180,0,59.1,23.6,1],["1",541.3,1663.4,180,0,59.1,23.6,1],["11",423.2,1584.6,270,0,129.9,82.7,1],["11",423.2,1584.6,90,2,2.1,82.7,0]]],["U4",1043.3,1555.1,[["5",1118.3,1452.8,0,1,23.2,70.9,1],["6",1068.3,1452.8,0,1,23.2,70.9,1],["7",1018.3,1452.8,0,1,23.2,70.9,1],["8",968.3,1452.8,0,1,23.2,70.9,1],["4",1118.3,1657.5,0,1,23.2,70.9,1],["3",1068.3,1657.5,0,1,23.2,70.9,1],["2",1018.3,1657.5,0,1,23.2,70.9,1],["1",968.3,1657.5,0,1,23.2,70.9,1]]],["U9",689.0,1171.3,[["1",580,1096.3,270,1,22.6,80.1,1],["2",580,1146.3,270,1,22.6,80.1,1],["3",580,1196.3,270,1,22.6,80.1,1],["4",580,1246.3,270,1,22.6,80.1,1],["8",797.9,1096.3,270,1,22.6,80.1,1],["7",797.9,1146.3,270,1,22.6,80.1,1],["6",797.9,1196.3,270,1,22.6,80.1,1],["5",797.9,1246.3,270,1,22.6,80.1,1]]],["U11",1417.3,1446.9,[["1",1492.3,1337.9,180,1,22.6,80.1,1],["2",1442.3,1337.9,180,1,22.6,80.1,1],["3",1392.3,1337.9,180,1,22.6,80.1,1],["4",1342.3,1337.9,180,1,22.6,80.1,1],["8",1492.3,1555.8,180,1,22.6,80.1,1],["7",1442.3,1555.8,180,1,22.6,80.1,1],["6",1392.3,1555.8,180,1,22.6,80.1,1],["5",1342.3,1555.8,180,1,22.6,80.1,1]]],["D1",1003.9,1151.6,[["2",1096.9,1151.6,0,0,80.6,86.3,1],["1",911,1151.6,0,0,80.6,86.3,1]]],["F1",413.4,1122.0,[["1",356.5,1122,0,0,46.9,68,1],["2",470.3,1122,0,0,46.9,68,1]]],["F2",1417.3,1722.4,[["2",1417.3,1795.4,270,0,55.4,137.8,1],["1",1417.3,1649.5,270,0,55.4,137.8,1]]],["CN1",2320,2050,[["1",2280.6,1934.8,0,0,39.4,149.6,1],["2",2359.4,1934.8,0,0,39.4,149.6,1],["3",2451.9,2165.2,0,0,59.1,133.9,1],["4",2188.1,2165.2,0,0,59.1,133.9,1]]]];
+const FULLVB = [-121.5, -131.3, 3077.6, 2467.4];
+const COLORS = {red:'#dc2626', black:'#111827', green:'#059669', amber:'#d97706', good:'#16a34a', bad:'#dc2626'};
+const COLOR_NAMES = {red:'红表笔', black:'黑表笔', green:'测点', amber:'标记', good:'✓ 要', bad:'✗ 不要'};
+const PHASES = {
+  P0:{name:'准备', bg:'#f1f5f9', color:'#475569'},
+  P1:{name:'电阻档 · 查短路', bg:'#eff6ff', color:'#1d4ed8'},
+  P2:{name:'二极管档 · 查装反', bg:'#f5f3ff', color:'#6d28d9'},
+  P3:{name:'蜂鸣档 · 该通的要通', bg:'#ecfdf5', color:'#047857'},
+  P4:{name:'蜂鸣档 · 不该通的不通', bg:'#fffbeb', color:'#b45309'},
+  P5:{name:'断电目检', bg:'#ecfeff', color:'#0e7490'},
+  P6:{name:'第一次上电', bg:'#fef2f2', color:'#b91c1c'}
+};
+
+const STEPS = [
+// ---------- 准备 ----------
+{ph:'P0', title:'开始前：把表笔和档位准备好', meter:'电阻档 Ω', full:true,
+ probes:[{c:'J1',pads:['1','2','3','4'],col:'black',tag:'黑',label:'J1 的金属外壳 —— “地线笔”就固定放这里（4 个外壳脚碰哪个都行）'}],
+ texts:[{c:'J3',t:'输出口（别插电源）',col:'bad',pos:'top'}],
+ notes:['板子现在完全断电：USB 线、电源全部拔掉','黑表笔插在 COM 孔，固定当“地线笔”；红表笔当“测量笔”','旋钮先拨到 电阻档 Ω。换档时每一步都会提示','板子方向：左边 J1 = 输入口（电源从这里进）；下边中间 J3 = 输出口；右边 J4 = 风扇口','下边一排从左到右：J2（USB-A）、J6（感温探头）、H1（烧录口）、CN1（PH2.0）','每一步：读数在绿色框的范围内就点 ✓ 继续；不对就点 ✗ 看排查提示'],
+ ok:'准备好了，开始 →'},
+
+// ---------- P1 电阻档 ----------
+{ph:'P1', title:'VBUS_IN（输入口正极）对地', meter:'电阻档 Ω',
+ probes:[{c:'C13',pads:['1'],col:'red',tag:'红',label:'C13 右边焊盘（VBUS_IN）'},{c:'C13',pads:['2'],col:'black',tag:'黑',label:'C13 左边焊盘（GND）'}],
+ expect:'≈ 20–30 kΩ', sub:'表笔放稳等 2–3 秒再读数。C13 在 U2（左边 10 脚小芯片）的左边',
+ bad:'小于 1 kΩ：C13、U2、F1 这一片可能连锡，断电用放大镜看。'},
+
+{ph:'P1', title:'FUSED_IN（保险丝后面）对地', meter:'电阻档 Ω',
+ probes:[{c:'C21',pads:['1'],col:'red',tag:'红',label:'C21 右边焊盘（FUSED_IN）'},{c:'C21',pads:['2'],col:'black',tag:'黑',label:'C21 左边焊盘（GND）'}],
+ expect:'≈ 23 kΩ', sub:'C21 在 F1 正下方（U2 上面那颗小电容）',
+ bad:'小于 1 kΩ：查 C21、U9（中间偏左的 8 脚芯片）、背面 Q1 / U13 附近。'},
+
+{ph:'P1', title:'5V 主电源对地', meter:'电阻档 Ω',
+ probes:[{c:'C1',pads:['1'],col:'red',tag:'红',label:'C1 左边焊盘（有色带那端，5V）'},{c:'C1',pads:['2'],col:'black',tag:'黑',label:'C1 右边焊盘（GND）'}],
+ expect:'≥ 几 kΩ（一路升高）', sub:'C1 是 220µF 大电容：表笔刚碰上去读数会从低往高爬，这是正常充电。等 3–5 秒看它是不是一直升',
+ bad:'读数停在 10 Ω 以下不动 = 短路！重点查：C1 / C32 是否装反（色带应朝左）、D1 是否装反、U3 / U4 有无连锡。'},
+
+{ph:'P1', title:'5V_BUS 对地', meter:'电阻档 Ω',
+ probes:[{c:'C32',pads:['1'],col:'red',tag:'红',label:'C32 左边焊盘（有色带那端，5V_BUS）'},{c:'C32',pads:['2'],col:'black',tag:'黑',label:'C32 右边焊盘（GND）'}],
+ expect:'≥ 几 kΩ（一路升高）', sub:'C32 在 C1 的右下方（U11 左边那颗大个儿的），和上一步一样是充电爬升',
+ bad:'停在 10 Ω 以下 = 短路！重点查 C32 方向，U5 / U7 / U8 / U11 四个开关芯片有无连锡。'},
+
+{ph:'P1', title:'3V3 对地', meter:'电阻档 Ω',
+ probes:[{c:'U3',pads:['4'],col:'red',tag:'红',label:'U3 右边的大焊盘（散热片，就是 3V3）'},{c:'U3',pads:['1'],col:'black',tag:'黑',label:'U3 左上角那个脚（GND）'}],
+ expect:'约 0.5 – 2 kΩ（不是短路，正常）', sub:'U3 是固定 3.3V 的稳压芯片，内部自带一条 3V3→GND 的反馈电阻（几百欧～1 kΩ）；另外 3V3 还经 R13(1 kΩ) 接 D2 指示灯到地。所以这一路天生只有 1 kΩ 左右。U3 在板子中上方：3 个脚 + 右边一大块焊盘的就是它，右边大焊盘是公共 3V3 测点',
+ bad:'小于 20 Ω（接近 0 或直接响蜂鸣）= 短路：查 U3 方向和连锡、U1 模块四周、背面 C8 / C9。'},
+
+{ph:'P1', title:'VOUT_A（USB-A 口电源）对地', meter:'电阻档 Ω',
+ probes:[{c:'C17',pads:['1'],col:'red',tag:'红',label:'C17 左边焊盘（VOUT_A）'},{c:'C17',pads:['2'],col:'black',tag:'黑',label:'C17 右边焊盘（GND）'}],
+ expect:'≥ 几 kΩ', sub:'C17 在 U5 正下方、J2（USB-A）上面',
+ bad:'很小：查 U5 和 J2 有无连锡。'},
+
+{ph:'P1', title:'FAN_5V（风扇口电源）对地', meter:'电阻档 Ω',
+ probes:[{c:'C18',pads:['1'],col:'red',tag:'红',label:'C18 下边那个焊盘（FAN_5V）'},{c:'C18',pads:['2'],col:'black',tag:'黑',label:'C18 上边那个焊盘（GND）'}],
+ expect:'≥ 几 kΩ', sub:'C18 在 U7 右边',
+ bad:'很小：查 U7、U12 有无连锡。'},
+
+{ph:'P1', title:'VOUT_T2（PH2.0 口电源）对地', meter:'电阻档 Ω',
+ probes:[{c:'C19',pads:['1'],col:'red',tag:'红',label:'C19 左边焊盘（VOUT_T2）'},{c:'C19',pads:['2'],col:'black',tag:'黑',label:'C19 右边焊盘（GND）'}],
+ expect:'≥ 几 kΩ', sub:'C19 在 U8 正下方',
+ bad:'很小：查 U8 有无连锡。'},
+
+{ph:'P1', title:'F50_SW（F50 口开关输出）对地', meter:'电阻档 Ω',
+ probes:[{c:'U11',pads:['5','6','7','8'],col:'red',tag:'红',label:'U11 下排 4 个脚（F50_SW）—— 碰任意一个'},{c:'C20',pads:['2'],col:'black',tag:'黑',label:'C20 上边那个焊盘（GND）'}],
+ expect:'≥ 几 kΩ', sub:'U11 在板子中下方（和 U9 同款 8 脚芯片），下排脚靠 F2 / J3 一侧',
+ bad:'很小：查 U11 有无连锡。'},
+
+{ph:'P1', title:'VOUT_C（F50 口电源）对地', meter:'电阻档 Ω',
+ probes:[{c:'C20',pads:['1'],col:'red',tag:'红',label:'C20 下边那个焊盘（VOUT_C）'},{c:'C20',pads:['2'],col:'black',tag:'黑',label:'C20 上边那个焊盘（GND）'}],
+ expect:'≥ 几 kΩ', bad:'很小：查 C20、F2 和 J3 附近有无连锡。'},
+
+{ph:'P1', title:'5V 和 3V3 之间：不能通', meter:'电阻档 Ω',
+ probes:[{c:'C1',pads:['1'],col:'red',tag:'红',label:'C1 左边焊盘（5V）'},{c:'U3',pads:['4'],col:'black',tag:'黑',label:'U3 右边大焊盘（3V3）'}],
+ expect:'不通（高阻 / 一直升）', sub:'3V3 是 5V 经过 U3 降压出来的，两边之间不应该直通',
+ bad:'≈ 0 Ω：U3 击穿或连锡了，断电仔细看 U3 的三个脚。'},
+
+{ph:'P1', title:'5V 和 5V_BUS 之间：必须通', meter:'电阻档 Ω',
+ probes:[{c:'C1',pads:['1'],col:'red',tag:'红',label:'C1 左边焊盘（5V）'},{c:'C32',pads:['1'],col:'black',tag:'黑',label:'C32 左边焊盘（5V_BUS）'}],
+ expect:'≈ 0 Ω —— 通的是对的！', sub:'两者中间只有一颗 10 mΩ 的采样电阻 RS1（板子正中间的大黑块），本来就直通。这一步是确认 RS1 焊好了',
+ bad:'完全不通（OL）：RS1 没焊好或虚焊。'},
+
+// ---------- P2 二极管档 ----------
+{ph:'P2', title:'U9 方向（正向）', meter:'二极管档（表盘上 ▷| 符号）',
+ probes:[{c:'C1',pads:['1'],col:'red',tag:'红',label:'C1 左边焊盘（5V）'},{c:'C21',pads:['1'],col:'black',tag:'黑',label:'C21 右边焊盘（FUSED_IN）'}],
+ expect:'0.4 – 0.7 V', sub:'这是 U9 内部体二极管的正向压降（从输出侧量向输入侧）。红表笔 = 正',
+ bad:'不通（OL）：U9 可能装反或虚焊，做下一步确认。'},
+
+{ph:'P2', title:'U9 方向（反向）', meter:'二极管档',
+ probes:[{c:'C21',pads:['1'],col:'red',tag:'红',label:'C21 右边焊盘（FUSED_IN）'},{c:'C1',pads:['1'],col:'black',tag:'黑',label:'C1 左边焊盘（5V）'}],
+ expect:'不通（OL）', sub:'表笔放上去先闪一下数字再跳成 OL，是正常的（引脚小电容充电）',
+ bad:'稳定在 0.4–0.7 V = U9 转了 180° 装反了！断电拆下来转 180° 重焊。'},
+
+{ph:'P2', title:'U11 方向（正向）', meter:'二极管档',
+ probes:[{c:'U11',pads:['5','6','7','8'],col:'red',tag:'红',label:'U11 下排 4 个脚（碰任意一个）'},{c:'C32',pads:['1'],col:'black',tag:'黑',label:'C32 左边焊盘（5V_BUS）'}],
+ expect:'0.4 – 0.7 V', sub:'U11 在板子中下方，和 U9 同款 8 脚芯片',
+ bad:'不通（OL）：U11 可能装反或虚焊，下一步确认。'},
+
+{ph:'P2', title:'U11 方向（反向）', meter:'二极管档',
+ probes:[{c:'C32',pads:['1'],col:'red',tag:'红',label:'C32 左边焊盘（5V_BUS）'},{c:'U11',pads:['5','6','7','8'],col:'black',tag:'黑',label:'U11 下排 4 个脚'}],
+ expect:'不通（OL）', bad:'稳定有 0.4–0.7 V 压降 = U11 装反了！断电转 180° 重焊。'},
+
+{ph:'P2', title:'D1（5V 保护管）方向', meter:'二极管档',
+ probes:[{c:'C1',pads:['1'],col:'red',tag:'红',label:'C1 左边焊盘（5V）'},{c:'C1',pads:['2'],col:'black',tag:'黑',label:'C1 右边焊盘（GND）'}],
+ expect:'不通（OL）', sub:'D1 是 C1 左边那颗黑色两脚方块。反着量（红 C1 右、黑 C1 左）应该是 0.5–0.7 V，不用测',
+ bad:'稳定在 0.5–0.7 V = D1 装反了！一上电它就会像短路一样发烫，必须断电转 180° 重焊。'},
+
+{ph:'P2', title:'D2（电源指示灯）方向', meter:'二极管档',
+ probes:[{c:'D2',pads:['1'],col:'red',tag:'红',label:'D2 下边焊盘（1 脚，靠板子里侧）'},{c:'D2',pads:['2'],col:'black',tag:'黑',label:'D2 上边焊盘（2 脚，靠板顶边）'}],
+ expect:'1.6 – 2.0 V，同时 LED 微微发红', sub:'D2 在板子最上边中间、SW1 上方一点。能亮一点点就说明方向对',
+ bad:'不通、不亮：D2 装反了。只影响指示灯、不影响安全，方便时再拆换。'},
+
+// ---------- P3 连通性 ----------
+{ph:'P3', title:'保险丝 F1：从输入口通到 C21', meter:'蜂鸣档 / 低阻档',
+ probes:[{c:'J1',pads:['A9'],col:'red',tag:'红',label:'J1 右边那一列 6 个小脚里，从上往下第 5 个（A9）'},{c:'C21',pads:['1'],col:'black',tag:'黑',label:'C21 右边焊盘（FUSED_IN）'}],
+ expect:'≈ 0 Ω（蜂鸣器响）', sub:'F1 是 J1 右边、C21 上方的 6A 保险丝',
+ bad:'不通：F1 虚焊或没焊上。'},
+
+{ph:'P3', title:'保险丝 F2：从 U11 通到 C20', meter:'蜂鸣档 / 低阻档',
+ probes:[{c:'U11',pads:['5','6','7','8'],col:'red',tag:'红',label:'U11 下排 4 个脚（碰任意一个）'},{c:'C20',pads:['1'],col:'black',tag:'黑',label:'C20 下边焊盘（VOUT_C）'}],
+ expect:'≈ 0 Ω', sub:'F2 在 U11 和 J3 之间，标着 F2 的大个浅色方块',
+ bad:'不通：F2 没焊好。'},
+
+{ph:'P3', title:'USB-A 的 D+ 和 D− 短接（故意的）', meter:'蜂鸣档 / 低阻档',
+ probes:[{c:'J2',pads:['2'],col:'red',tag:'红',label:'J2 上排 4 个脚从左往右第 2 个（2 脚）'},{c:'J2',pads:['3'],col:'black',tag:'黑',label:'J2 上排 4 个脚从左往右第 3 个（3 脚）'}],
+ expect:'≈ 0 Ω —— 通是正常的！', sub:'USB-A 中间的 D+ 和 D− 故意短在一起，用来告诉手机“这是充电口”，不是连锡',
+ bad:'不通：J2 的 2 脚或 3 脚虚焊。'},
+
+{ph:'P3', title:'地线抽查：6 个接地点都要通到 J1 外壳', meter:'蜂鸣档 / 低阻档', full:true,
+ probes:[{c:'J1',pads:['1','2','3','4'],col:'black',tag:'黑',label:'J1 金属外壳 —— 黑表笔放这一直不动'},
+  {c:'J3',pads:['1','2','3','4'],col:'red',tag:'①',label:'① J3 金属外壳（4 个外壳脚任意一个）'},
+  {c:'J2',pads:['4'],col:'red',tag:'②',label:'② J2 的 4 脚（上排最右边那个）'},
+  {c:'J4',pads:['3'],col:'red',tag:'③',label:'③ J4 的 3 脚（左数第 2 个）'},
+  {c:'CN1',pads:['2'],col:'red',tag:'④',label:'④ CN1 的 2 脚（上面一对里靠右的）'},
+  {c:'H1',pads:['1'],col:'red',tag:'⑤',label:'⑤ H1 的 1 脚（最左边）'},
+  {c:'J6',pads:['2'],col:'red',tag:'⑥',label:'⑥ J6 的 2 脚（下边那个焊盘）'}],
+ expect:'每个都 ≈ 0 Ω（蜂鸣）', sub:'红表笔依次碰 ①–⑥，每个都要响',
+ bad:'哪个不通：那个口的地脚虚焊了。'},
+
+{ph:'P3', title:'按键 SW1 的上拉电阻（R9）', meter:'电阻档 Ω',
+ probes:[{c:'SW1',pads:['1'],col:'red',tag:'红',label:'SW1 左焊盘（1 脚）'},{c:'U3',pads:['4'],col:'black',tag:'黑',label:'U3 右边大焊盘（3V3）'}],
+ expect:'≈ 10 kΩ', sub:'SW1 是最上面那颗小按键（复位键）',
+ notes:['顺手：红表笔再碰一下 SW1 右焊盘（GND），应该不通（几十 kΩ 以上或 OL）；若 0 Ω 说明按键被焊锡短路','如果只有 1.5–2 kΩ 左右：U1 的 EN 脚内部保护二极管在分流（同第 26 步 J6 的现象），不是故障；≈ 0 Ω 才是按键/连锡短路'],
+ bad:'≈ 0 Ω：SW1 被锡短路，芯片会一直处于复位状态；不通：R9（在背面）或 SW1 虚焊。'},
+
+{ph:'P3', title:'按键 SW2 的上拉电阻（R10）', meter:'电阻档 Ω',
+ probes:[{c:'SW2',pads:['1'],col:'red',tag:'红',label:'SW2 左焊盘（1 脚）'},{c:'U3',pads:['4'],col:'black',tag:'黑',label:'U3 右边大焊盘（3V3）'}],
+ expect:'≈ 10 kΩ', sub:'SW2 在 SW1 下面（启动键）',
+ notes:['同 SW1：右焊盘（GND）对左焊盘应不通','若只有 1.5–2 kΩ 左右：U1 的 IO0 脚内部保护二极管分流，同第 26 步，不是故障'],
+ bad:'≈ 0 Ω：SW2 短路；不通：R10（在背面）或 SW2 虚焊。'},
+
+{ph:'P3', title:'感温探头口 J6 的 1 脚到 3V3（R29）', meter:'电阻档 Ω',
+ probes:[{c:'J6',pads:['1'],col:'red',tag:'红',label:'J6 上边那个焊盘（1 脚）'},{c:'U3',pads:['4'],col:'black',tag:'黑',label:'U3 右边大焊盘（3V3）'}],
+ expect:'≈ 10 kΩ，或 1.5 – 2 kΩ（都正常）', sub:'J6 在板子左下方；探头还没插。读到 1.6 kΩ 左右是 U1 引脚内部的保护二极管在分流（经 R30 1 kΩ），不是故障',
+ notes:['为什么偏低也正常：红表笔在 J6-1 时电流有两条路去 3V3：① R29 10 kΩ（背面）；② J6-1 → R30 1 kΩ（背面）→ U1 的 IO1 脚 → 芯片引脚内部保护二极管 → 3V3。万用表电阻档约 1 V 多的测试电压能把这只硅二极管略微顶开（压降约 0.6 V），两条并联 → 1.6–1.7 kΩ','反推：R29 若焊错成 1 kΩ → 约 0.7 kΩ；R29 若虚焊开路 → 只剩二极管支路 → 约 2.0 kΩ。现在 1.64 kΩ 正好证明 R29 = 10 kΩ 且焊好了','可核对背面丝印：R29 应为 1002（10 kΩ），R30 应为 1001（1 kΩ）'],
+ bad:'0 Ω：J6 连锡；几十 kΩ 以上或不通：R29 或 J6 虚焊。'},
+
+{ph:'P3', title:'风扇口 J4 的 4 脚到 3V3（R32）', meter:'电阻档 Ω',
+ probes:[{c:'J4',pads:['4'],col:'red',tag:'红',label:'J4 最左边那个小脚（4 脚）'},{c:'U3',pads:['4'],col:'black',tag:'黑',label:'U3 右边大焊盘（3V3）'}],
+ expect:'≈ 10 kΩ，或 1.5 – 2 kΩ（都正常）', sub:'J4 在板子最右边，4 个信号脚从左往右是 4、3、2、1。和 J6 那步同理：偏低到 1.6 kΩ 是 U1 的 IO12 脚保护二极管经 R33（1 kΩ）分流，不是故障',
+ notes:['可核对背面丝印：R32 应为 1002（10 kΩ），R33 应为 1001（1 kΩ）'],
+ bad:'0 Ω：J4 连锡；几十 kΩ 以上或不通：R32 或 J4 虚焊。'},
+
+// ---------- P4 不该通 ----------
+{ph:'P4', title:'CC1 和 CC2 之间：不能通', meter:'电阻档 Ω',
+ probes:[{c:'C23',pads:['1'],col:'red',tag:'红',label:'C23 左边焊盘（CC1）'},{c:'C24',pads:['1'],col:'black',tag:'黑',label:'C24 左边焊盘（CC2）'}],
+ expect:'不通（OL / 高阻）', sub:'C23 在上面、C24 在下面（两颗 330pF 小电容，在 U2 左边）',
+ bad:'导通或很低：J1 或 U2 的 CC 脚连锡了。'},
+
+{ph:'P4', title:'CC1 对地：不能通', meter:'电阻档 Ω',
+ probes:[{c:'C23',pads:['1'],col:'red',tag:'红',label:'C23 左边焊盘（CC1）'},{c:'C23',pads:['2'],col:'black',tag:'黑',label:'C23 右边焊盘（GND）'}],
+ expect:'不通（高阻）', sub:'表笔碰上去可能瞬间跳一个数再变高，正常。C24 同理（红 C24 左、黑 C24 右）',
+ bad:'≈ 0 Ω：CC 对地短路，查 D3 / D4、C23 / C24、U2 的脚。'},
+
+{ph:'P4', title:'CC1 对 VBUS_IN：不能通', meter:'电阻档 Ω',
+ probes:[{c:'C23',pads:['1'],col:'red',tag:'红',label:'C23 左边焊盘（CC1）'},{c:'C13',pads:['1'],col:'black',tag:'黑',label:'C13 右边焊盘（VBUS_IN）'}],
+ expect:'不通', sub:'C24（CC2）同理：红表笔碰 C24 左焊盘、黑表笔碰 C13 右边，也不通',
+ bad:'导通：CC 和 VBUS 之间连锡（多半在 J1 的密脚上）。'},
+
+{ph:'P4', title:'USB-A 数据脚对地：不能通', meter:'电阻档 Ω',
+ probes:[{c:'J2',pads:['2'],col:'red',tag:'红',label:'J2 的 2 脚（D+）'},{c:'J2',pads:['4'],col:'black',tag:'黑',label:'J2 的 4 脚（GND，上排最右边）'}],
+ expect:'不通', bad:'≈ 0 Ω：J2 连锡或 D7 坏。'},
+
+{ph:'P4', title:'烧录口 H1 的信号脚对地：不能通', meter:'电阻档 Ω',
+ probes:[{c:'H1',pads:['2'],col:'red',tag:'红',label:'H1 的 2 脚（中间那个）'},{c:'H1',pads:['1'],col:'black',tag:'黑',label:'H1 的 1 脚（最左边，GND）'}],
+ expect:'不通（高阻）', sub:'3 脚（最右边）对 1 脚同理；它们对 3V3 也不应该 0 Ω。H1 现在空着不用插',
+ bad:'≈ 0 Ω：H1 连锡，或 U1 模块的脚连锡。'},
+
+{ph:'P4', title:'风扇 PWM 脚对地：不能通', meter:'电阻档 Ω',
+ probes:[{c:'J4',pads:['2'],col:'red',tag:'红',label:'J4 的 2 脚（左数第 3 个）'},{c:'J4',pads:['3'],col:'black',tag:'黑',label:'J4 的 3 脚（左数第 2 个，GND）'}],
+ expect:'不通', bad:'≈ 0 Ω：J4 连锡或 U12 坏。'},
+
+{ph:'P4', title:'J3 的 CC 脚对地：不能是 0 Ω', meter:'电阻档 Ω',
+ probes:[{c:'J3',pads:['A5'],col:'red',tag:'红',label:'J3 上边那排 6 个小脚里，从左往右第 3 个（A5）'},{c:'J3',pads:['A12'],col:'black',tag:'黑',label:'J3 那排小脚最右边那个（A12，GND）'}],
+ expect:'不是 0 Ω（> 10 kΩ 或读数上升）', sub:'它经过 R37（10k）接到 VOUT_C，所以不会直通地。左数第 4 个脚（B5）同理',
+ bad:'≈ 0 Ω：J3 连锡或 D5 / D6 坏。'},
+
+// ---------- P5 目检 ----------
+{ph:'P5', title:'看电容方向：C1、C32 的色带要朝左', meter:'目检（不用表）',
+ probes:[{c:'C1',pads:['1'],col:'amber',tag:'＋',label:'C1 有色带（或“＋”号）的那一端 → 应该在左边'},{c:'C32',pads:['1'],col:'amber',tag:'＋',label:'C32 有色带（或“＋”号）的那一端 → 应该在左边'}],
+ expect:'两根钽电容的色带都朝左（对着丝印那条竖线）', sub:'色带 = 正极。C1 在 U3 下面；C32 在 C1 右下方、U11 左边',
+ ok:'✓ 朝左，没问题',
+ bad:'装反了：钽电容装反一上电就会烧！断电用热风枪 / 烙铁拆下来，转 180° 重焊再继续。'},
+
+{ph:'P5', title:'看二极管方向：D1 的色带朝左', meter:'目检（不用表）',
+ probes:[{c:'D1',pads:['1'],col:'amber',tag:'带',label:'D1 的银色 / 白色色带 → 应该朝左（靠 C1 那边）'}],
+ expect:'色带在左边', sub:'D1 是 C1 左边那颗黑色两脚方块（SMBJ6.0A）',
+ ok:'✓ 朝左，没问题',
+ bad:'装反了：D1 装反一上电就大电流。断电拆下转 180° 重焊。'},
+
+{ph:'P5', title:'看指示灯 D2 方向：标记朝上', meter:'目检（不用表）',
+ probes:[{c:'D2',pads:['2'],col:'amber',tag:'阴',label:'D2 上边焊盘（靠板顶边）= 阴极，标记要朝这边'}],
+ expect:'D2 的绿色 / 白色标记靠上（对着板子顶边）', sub:'D2 在板子最上边中间；丝印三角箭头朝上',
+ ok:'✓ 朝上，没问题',
+ bad:'装反了：只是不亮，不影响安全。方便时再拆换，现在可以先继续。'},
+
+{ph:'P5', title:'放大看连锡：4 个密脚位置', meter:'目检（不用表）', full:true, hl:['U2','U1','J1','J3','U5','U7','U8','U12'],
+ expect:'相邻脚之间没有锡桥、没有小锡珠',
+ notes:['U2（左边 10 脚小芯片）：四周 10 个脚 + 中间大焊盘，别连到旁边',
+  'U1（中间最大的模块）：四周 40 个脚，尤其 4 个角',
+  'J1、J3（两个 Type-C 口）：朝向板中间那排 6 个很小的脚最容易连锡',
+  'U5 / U7 / U8 / U12（4 个 5 脚小芯片）：脚细，用手机相机放大看最清楚',
+  '看到锡桥：先别通电，烙铁加助焊剂轻轻拖开；拿不准就拍照'],
+ ok:'✓ 看过了，没连锡',
+ bad:'看到锡桥先别通电：用烙铁 + 助焊剂拖开，或拍照问我。'},
+
+{ph:'P5', title:'最后目检：锡珠、虚焊、天线区', meter:'目检（不用表）', full:true, hl:['U1','SW1','SW2'],
+ expect:'没有锡珠 / 没有翘起的脚 / 天线区干净',
+ notes:['把板子在灯下斜着看：有没有亮晶晶的小锡珠（有就抖掉或刮掉）',
+  '镊子轻推 U1 四边、U2 的脚、小芯片的脚：不能松动',
+  'U1 顶部黄色蛇形天线附近不能有锡、松香、金属——会影响 Wi-Fi',
+  'SW1 / SW2 两个小按键摆正、没被焊锡粘住'],
+ ok:'✓ 没发现异常',
+ bad:'有锡珠 / 虚焊：先处理干净再上电。'},
+
+// ---------- P6 上电 ----------
+{ph:'P6', title:'准备上电：空载，电源只插 J1', meter:'先不接电，摆好', full:true, info:true,
+ probes:[{c:'J1',pads:['A9','B9'],col:'good',tag:'✓',label:'J1（板子左边的 Type-C 口）—— 5V 电源插这里'}],
+ extra:[{c:'J3',pads:['A9','B9'],col:'bad',tag:'✗'}],
+ texts:[{c:'J1',t:'✓ 电源插这里',col:'good',pos:'top'},{c:'J3',t:'✗ 不要插',col:'bad',pos:'top'}],
+ expect:'✓ 电源插 J1（左边）  ✗ 不要插 J3（下边的输出口）',
+ notes:['J2（USB-A）、J3（F50 口）、J4（风扇）、CN1（PH2.0）全部空着，J6 也空着（没插探头）',
+  '把 5V 5A 电源的 Type-C 头插到 J1 —— 板子左边的 Type-C 口',
+  '！插 J3 会经过开关管“倒灌”供电，不是这次要做的事',
+  '万用表先拨到 直流电压档（V⎓，20 V 量程）'],
+ ok:'插好了，下一步 →'},
+
+{ph:'P6', title:'上电：先看 D2 红灯亮不亮', meter:'看灯（不用表）', hl:['D2'],
+ expect:'D2 红灯亮 = 3V3 已经出来了',
+ sub:'没烧程序时 ESP32 会反复重启，属正常现象，不用管',
+ notes:['灯亮 → 点 ✓ 继续下一步量电压'],
+ bad:'灯不亮：立刻拔掉电源，先量下一步的 3V3 和 5V；如果 5V 也没有，拔电从前面“3V3 对地”“5V 主电源对地”重新查。'},
+
+{ph:'P6', title:'量 VBUS_IN（输入口电压）', meter:'直流电压档 DC V',
+ probes:[{c:'C13',pads:['1'],col:'red',tag:'红',label:'C13 右边焊盘（VBUS_IN）'},{c:'C13',pads:['2'],col:'black',tag:'黑',label:'C13 左边焊盘（GND）'}],
+ expect:'5.0 – 5.2 V', sub:'电源经过 J1、F1 之后的电压',
+ bad:'0 V：J1 或 F1 没通，或电源没插好；明显高于 5.5 V：立刻拔电，查 U2（CH224A）和 R28。'},
+
+{ph:'P6', title:'量 5V 主电源', meter:'直流电压档 DC V',
+ probes:[{c:'C1',pads:['1'],col:'red',tag:'红',label:'C1 左边焊盘（5V）'},{c:'C1',pads:['2'],col:'black',tag:'黑',label:'C1 右边焊盘（GND）'}],
+ extra:[{c:'U9',pads:['4'],col:'amber',tag:'4'}],
+ expect:'4.9 – 5.1 V', sub:'这是经过 U9 开关之后的电压（U9 左下角那个脚标了“4”，读数异常时才用它）',
+ bad:'≈ 0 V 而 VBUS_IN 正常：红表笔量上图 U9 的 4 脚（左下角）—— 正常应≈0 V。若它是 0，查 U9 方向 / 虚焊；若它接近 FUSED_IN 电压，是 Q1 / TL431 误关段（查背面 Q1、U13、R18–R22）。若 FUSED_IN 变成 9–12 V：CH224A 误要了高压、被 OVP 挡下，拔电查 R28 和 U2 焊接。'},
+
+{ph:'P6', title:'量 3V3', meter:'直流电压档 DC V',
+ probes:[{c:'U3',pads:['4'],col:'red',tag:'红',label:'U3 右边大焊盘（3V3）'},{c:'U3',pads:['1'],col:'black',tag:'黑',label:'U3 左上角脚（GND）'}],
+ expect:'3.25 – 3.35 V', bad:'0 V：查 U3 焊接（它的 5V 输入在左下第 3 个脚）；明显偏高：立刻拔电。'},
+
+{ph:'P6', title:'四路输出应该都是 0 V', meter:'直流电压档 DC V', full:true,
+ probes:[{c:'C1',pads:['2'],col:'black',tag:'黑',label:'C1 右边焊盘（GND）—— 黑表笔放这一直不动'},
+  {c:'C17',pads:['1'],col:'red',tag:'①',label:'① C17 左边焊盘（VOUT_A）'},
+  {c:'C18',pads:['1'],col:'red',tag:'②',label:'② C18 下边焊盘（FAN_5V）'},
+  {c:'C19',pads:['1'],col:'red',tag:'③',label:'③ C19 左边焊盘（VOUT_T2）'},
+  {c:'C20',pads:['1'],col:'red',tag:'④',label:'④ C20 下边焊盘（VOUT_C）'}],
+ expect:'全部 ≈ 0 V', sub:'程序还没烧，4 个输出开关默认全关，所以是 0 V。红表笔依次碰 ①–④',
+ bad:'哪一路有 5 V：那一路的开关芯片（U5 / U7 / U8 / U11）连锡或击穿了，立刻拔电检查。'},
+
+{ph:'P6', title:'最后：摸温度、闻气味', meter:'手感 / 鼻子', full:true, hl:['C1','C32','U2','U3','U9','U1'],
+ expect:'不烫（常温或微温）、没有异味、没有滋滋声',
+ notes:['手指轻碰：C1、C32、U2、U3、U9、U1 都应常温或微温，不能烫手',
+  '电源的电流显示（如果有）应只有几十 mA；电源灯不闪、不打嗝',
+  '全部正常：断电，接下来可以接 NTC 探头、接 USB-TTL 烧固件'],
+ ok:'完成 ✓',
+ bad:'有元件发烫、异味、电流很大：立刻拔电，记下发烫位置告诉我。'}
+];
+const BIG = new Set(['U1','U2','U3','U4','U5','U7','U8','U9','U11','U12','J1','J2','J3','J4','J6','H1','CN1','SW1','SW2','F1','F2','RS1','D1','D2','C1','C32']);
+const CM = {};
+const COMPS = [];
+for (const r of RAW) {
+  const c = {d:r[0], x:r[1], y:r[2], p:{}};
+  for (const q of r[3]) c.p[q[0]] = {n:q[0], x:q[1], y:q[2], rot:q[3], k:q[4], w:q[5], h:q[6], t:q[7]};
+  CM[c.d] = c; COMPS.push(c);
+}
+
+function compBBox(d, m) {
+  const c = CM[d]; let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9;
+  for (const n in c.p) {
+    const p = c.p[n];
+    const sw = (Math.abs(p.rot) % 180 === 90) ? [p.h, p.w] : [p.w, p.h];
+    x0 = Math.min(x0, p.x - sw[0]/2); x1 = Math.max(x1, p.x + sw[0]/2);
+    y0 = Math.min(y0, p.y - sw[1]/2); y1 = Math.max(y1, p.y + sw[1]/2);
+  }
+  return [x0-m, y0-m, x1+m, y1+m];
+}
+function fitAspect(v, asp) {
+  const cx = v[0]+v[2]/2, cy = v[1]+v[3]/2;
+  let w = v[2], h = v[3];
+  if (w/h > asp) h = w/asp; else w = h*asp;
+  return [cx-w/2, cy-h/2, w, h];
+}
+
+// ---- pure scene builder (used by the DOM renderer and by offline preview) ----
+function buildScene(step, forceFull, W, H) {
+  const asp = (W || 800) / (H || 560);
+  const prims = [];
+  prims.push({t:'poly', pts:BOARD_PTS, cls:'board', g:'base'});
+  COMPS.forEach(c => {
+    const b = compBBox(c.d, 16);
+    const w = b[2]-b[0], h = b[3]-b[1];
+    prims.push({t:'r', x:b[0], y:b[1], w:w, h:h, rx:Math.min(14, Math.min(w,h)/4), cls:'comp', g:'base'});
+  });
+  COMPS.forEach(c => {
+    for (const n in c.p) {
+      const p = c.p[n];
+      if (!p.t) continue;
+      if (p.k === 0) prims.push({t:'r', x:p.x-p.w/2, y:p.y-p.h/2, w:p.w, h:p.h, rx:2, rot:p.rot ? -p.rot : 0, cls:'pad', g:'base'});
+      else if (p.k === 1) prims.push({t:'r', x:p.x-p.w/2, y:p.y-p.h/2, w:p.w, h:p.h, rx:Math.min(p.w,p.h)/2, rot:p.rot ? -p.rot : 0, cls:'pad', g:'base'});
+      else prims.push({t:'e', cx:p.x, cy:p.y, rx:p.w/2, ry:p.h/2, rot:p.rot ? -p.rot : 0, cls:'pad', g:'base'});
+    }
+  });
+  const out = {vb:null, fs:12, fsb:15.5, s:1, prims:prims, legend:[]};
+  let vb;
+  const useFull = !step || step.full || forceFull;
+  if (useFull) {
+    vb = fitAspect(FULLVB, asp);
+  } else {
+    const set = new Set();
+    (step.probes||[]).forEach(m => set.add(m.c));
+    (step.extra||[]).forEach(m => set.add(m.c));
+    (step.hl||[]).forEach(d => set.add(d));
+    (step.focus||[]).forEach(d => set.add(d));
+    if (!set.size) {
+      vb = fitAspect(FULLVB, asp);
+    } else {
+      let x0=1e9, y0=1e9, x1=-1e9, y1=-1e9;
+      set.forEach(d => {
+        if (!CM[d]) return;
+        const b = compBBox(d, 0);
+        x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]);
+      });
+      const M = 170;
+      const cx = (x0+x1)/2, cy = (y0+y1)/2;
+      const w = Math.max(x1-x0+2*M, 560), h = Math.max(y1-y0+2*M, 380);
+      vb = fitAspect([cx-w/2, cy-h/2, w, h], asp);
+    }
+  }
+  const s = vb[2] / Math.max(W || 800, 200);
+  out.vb = vb; out.s = s; out.fs = 12*s; out.fsb = 15.5*s;
+  if (!step) return out;
+
+  const marks = (step.probes||[]).concat(step.extra||[]);
+  const tcol = {};
+  (step.hl||[]).forEach(d => { tcol[d] = '#2563eb'; });
+  marks.forEach(m => {
+    if (m.col === 'black') { if (!tcol[m.c]) tcol[m.c] = '#2563eb'; }
+    else tcol[m.c] = COLORS[m.col] || '#2563eb';
+  });
+  for (const d in tcol) {
+    if (!CM[d]) continue;
+    const b = compBBox(d, 26);
+    prims.push({t:'r', x:b[0], y:b[1], w:b[2]-b[0], h:b[3]-b[1], rx:18, cls:'hl', stroke:tcol[d], fill:tcol[d], g:'hl'});
+  }
+  const zoomed = vb[2] < 1700;
+  COMPS.forEach(c => {
+    const isT = !!tcol[c.d];
+    if (!isT && !zoomed && !BIG.has(c.d)) return;
+    if (c.x < vb[0] || c.x > vb[0]+vb[2] || c.y < vb[1] || c.y > vb[1]+vb[3]) return;
+    prims.push({t:'txt', x:c.x, y:c.y, text:c.d, cls: isT ? 'lbl lt' : 'lbl', fill: isT ? tcol[c.d] : null, anchor:'middle', base:'central', g:'lbl'});
+  });
+  marks.forEach(m => {
+    const c = CM[m.c]; if (!c) return;
+    const col = COLORS[m.col] || '#2563eb';
+    const pads = m.pads.map(n => c.p[n]).filter(Boolean);
+    if (!pads.length) return;
+    let minY = 1e9, sx = 0;
+    pads.forEach(p => {
+      const half = Math.max(p.w, p.h) / 2;
+      const r = Math.max(half + 16*s, 22*s);
+      prims.push({t:'c', cx:p.x, cy:p.y, r:r, fill:col, fillOpacity:.18, stroke:col, swPx:3, nss:true, cls:'mk', g:'mark'});
+      prims.push({t:'c', cx:p.x, cy:p.y, r:5*s, fill:col, g:'mark'});
+      minY = Math.min(minY, p.y - r);
+      sx += p.x;
+    });
+    prims.push({t:'txt', x:sx/pads.length, y:minY - 8*s, text:m.tag, cls:'mtag', fill:col, fs:24*s, sw:5*s, anchor:'middle', g:'mark'});
+  });
+  (step.texts||[]).forEach(tx => {
+    if (!CM[tx.c]) return;
+    const b = compBBox(tx.c, 0);
+    const col = COLORS[tx.col] || '#111827';
+    prims.push({t:'txt', x:(b[0]+b[2])/2, y: tx.pos === 'top' ? (b[1] - 30*s) : (b[3] + 40*s), text:tx.t, cls:'mtag', fill:col, fs:22*s, sw:5*s, anchor:'middle', g:'mark'});
+  });
+  const seen = [];
+  marks.forEach(m => { if (COLORS[m.col] && seen.indexOf(m.col) < 0) seen.push(m.col); });
+  out.legend = seen.map(k => ({col:COLORS[k], name:COLOR_NAMES[k]}));
+  return out;
+}
+
+if (typeof document === 'undefined') {
+  globalThis.__DATA = {STEPS, PHASES, CM, COMPS, COLORS, BIG, FULLVB, BOARD_PTS, buildScene};
+} else {
+  init();
+}
+
+function init() {
+  const svg = document.getElementById('map');
+  const card = document.getElementById('card');
+  const ovlist = document.getElementById('ovlist');
+  const legend = document.getElementById('legend');
+  const fullBtn = document.getElementById('fullBtn');
+  const gBase = document.getElementById('gBase');
+  const gHL = document.getElementById('gHL');
+  const gLabels = document.getElementById('gLabels');
+  const gMarks = document.getElementById('gMarks');
+  const NS = 'http://www.w3.org/2000/svg';
+  const KEY = 'pd5v5a_precheck_v1';
+  let state = {idx:0, done:[]};
+  let mapFull = false;
+
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function paintScene(sc) {
+    gBase.innerHTML = ''; gHL.innerHTML = ''; gLabels.innerHTML = ''; gMarks.innerHTML = '';
+    svg.setAttribute('viewBox', sc.vb.join(' '));
+    svg.style.setProperty('--fs', sc.fs.toFixed(2)+'px');
+    svg.style.setProperty('--fsb', sc.fsb.toFixed(2)+'px');
+    const groups = {base:gBase, hl:gHL, lbl:gLabels, mark:gMarks};
+    sc.prims.forEach(p => {
+      const parent = groups[p.g] || gBase;
+      if (p.t === 'poly') {
+        el('polygon', {points: p.pts.map(q => q[0]+','+q[1]).join(' '), class:p.cls}, parent);
+      } else if (p.t === 'r') {
+        const a = {x:p.x, y:p.y, width:p.w, height:p.h, rx:p.rx, class:p.cls};
+        if (p.rot) a.transform = 'rotate('+p.rot+' '+(p.x+p.w/2)+' '+(p.y+p.h/2)+')';
+        if (p.stroke) a.stroke = p.stroke;
+        if (p.fill) a.fill = p.fill;
+        el('rect', a, parent);
+      } else if (p.t === 'e') {
+        const a = {cx:p.cx, cy:p.cy, rx:p.rx, ry:p.ry, class:p.cls};
+        if (p.rot) a.transform = 'rotate('+p.rot+' '+p.cx+' '+p.cy+')';
+        el('ellipse', a, parent);
+      } else if (p.t === 'c') {
+        const a = {cx:p.cx, cy:p.cy, r:p.r, fill:p.fill};
+        if (p.cls) a.class = p.cls;
+        if (p.fillOpacity != null) a['fill-opacity'] = p.fillOpacity;
+        if (p.stroke) { a.stroke = p.stroke; a['stroke-width'] = p.swPx; if (p.nss) a['vector-effect'] = 'non-scaling-stroke'; }
+        el('circle', a, parent);
+      } else if (p.t === 'txt') {
+        const a = {x:p.x, y:p.y, class:p.cls, 'text-anchor': p.anchor || 'middle'};
+        if (p.base) a['dominant-baseline'] = p.base;
+        if (p.fill) a.fill = p.fill;
+        const t = el('text', a, parent);
+        if (p.fs) t.style.fontSize = p.fs + 'px';
+        if (p.sw) t.style.strokeWidth = p.sw + 'px';
+        t.textContent = p.text;
+      }
+    });
+    legend.innerHTML = sc.legend.map(l => '<span class="lg"><i style="background:'+l.col+'"></i>'+l.name+'</span>').join('');
+  }
+
+  function renderOverlay(step, forceFull) {
+    paintScene(buildScene(step, forceFull, svg.clientWidth || 800, svg.clientHeight || 560));
+  }
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({idx:state.idx, done:state.done})); } catch (e) {}
+  }
+  function load() {
+    try {
+      const v = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (v && typeof v.idx === 'number' && Array.isArray(v.done)) {
+        state.idx = Math.max(0, Math.min(STEPS.length, v.idx));
+        state.done = v.done.filter(x => typeof x === 'number' && x >= 0 && x < STEPS.length);
+      }
+    } catch (e) {}
+  }
+
+  function updateHeader() {
+    const total = STEPS.length;
+    document.getElementById('curNo').textContent = state.idx >= total ? total : state.idx + 1;
+    document.getElementById('totNo').textContent = total;
+    document.getElementById('doneNo').textContent = state.done.length;
+    document.getElementById('barfill').style.width = (state.done.length / total * 100).toFixed(1) + '%';
+  }
+  function renderOverview() {
+    let h = '', lastPh = null;
+    STEPS.forEach((s, i) => {
+      if (s.ph !== lastPh) {
+        lastPh = s.ph;
+        const p = PHASES[s.ph];
+        h += '<div class="ovph" style="color:'+p.color+'">' + p.name + '</div>';
+      }
+      const st = state.done.indexOf(i) >= 0 ? 'done' : (i === state.idx ? 'cur' : '');
+      const ic = st === 'done' ? '✓' : (st === 'cur' ? '▸' : '·');
+      h += '<div class="ovitem '+st+'" data-i="'+i+'"><span class="ovst">'+ic+'</span><span>'+(i+1)+'. '+s.title+'</span></div>';
+    });
+    h += '<div class="ovitem" data-i="'+STEPS.length+'"><span class="ovst">✓</span><span>完成</span></div>';
+    ovlist.innerHTML = h;
+    ovlist.querySelectorAll('.ovitem').forEach(e => {
+      e.onclick = () => { goTo(+e.dataset.i); window.scrollTo({top:0, behavior:'smooth'}); };
+    });
+  }
+
+  function renderCard(step) {
+    const ph = PHASES[step.ph];
+    const i = state.idx;
+    let h = '';
+    h += '<div class="chips"><span class="chip" style="background:'+ph.bg+';color:'+ph.color+'">'+(i+1)+'/'+STEPS.length+' · '+ph.name+'</span>';
+    if (step.meter) h += '<span class="chip meter">'+step.meter+'</span>';
+    h += '</div>';
+    h += '<h2>'+step.title+'</h2>';
+    if (step.probes && step.probes.length) {
+      h += '<div class="probes">';
+      step.probes.forEach(m => {
+        const col = COLORS[m.col] || '#2563eb';
+        h += '<div class="prow"><span class="dot" style="background:'+col+'">'+m.tag+'</span><span>'+m.label+'</span></div>';
+      });
+      h += '</div>';
+    }
+    if (step.expect) {
+      h += '<div class="expect"><div class="elabel">应读到</div><div class="eval">'+step.expect+'</div>';
+      if (step.sub) h += '<div class="esub">'+step.sub+'</div>';
+      h += '</div>';
+    }
+    if (step.notes && step.notes.length) {
+      h += '<ul class="notes">' + step.notes.map(n => '<li>'+n+'</li>').join('') + '</ul>';
+    }
+    if (step.bad) h += '<div class="bad" id="badbox"><b>✗ 排查提示</b><div>'+step.bad+'</div></div>';
+    h += '<div class="nav">';
+    h += '<button class="btn ghost" id="prevBtn"'+(i === 0 ? ' disabled' : '')+'>← 上一步</button>';
+    h += '<span class="grow"></span>';
+    if (step.bad) h += '<button class="btn warn" id="badBtn">✗ 读数不对</button>';
+    const okLabel = step.ok || (i === STEPS.length - 1 ? '完成 ✓' : '✓ 正常，下一步 →');
+    h += '<button class="btn primary" id="okBtn">'+okLabel+'</button>';
+    h += '</div>';
+    card.innerHTML = h;
+    const prevBtn = document.getElementById('prevBtn');
+    const okBtn = document.getElementById('okBtn');
+    const badBtn = document.getElementById('badBtn');
+    if (prevBtn) prevBtn.onclick = () => goTo(i - 1);
+    if (okBtn) okBtn.onclick = () => { if (state.done.indexOf(i) < 0) state.done.push(i); goTo(i + 1); };
+    if (badBtn) badBtn.onclick = () => {
+      const b = document.getElementById('badbox');
+      if (b) { b.classList.add('show'); b.scrollIntoView({block:'nearest', behavior:'smooth'}); }
+    };
+  }
+
+  function renderFinal() {
+    card.innerHTML = '<div class="chips"><span class="chip" style="background:#dcfce7;color:#166534">全部完成</span></div>' +
+      '<div class="donebig">✔</div>' +
+      '<h2>上电前检查全部通过</h2>' +
+      '<div class="expect"><div class="eval">板子状态正常，下一步可以：接 NTC 探头 → 接 USB-TTL 到 H1 烧固件</div>' +
+      '<div class="esub">之后任何一路输出异常，都可以回来看对应步骤的排查提示</div></div>' +
+      '<ul class="notes"><li>刚才如果有哪步没做或读数不确定，点“← 回看最后一步”或用下方步骤一览跳转</li>' +
+      '<li>想从头再验一遍：点“重新检查”，会清空进度</li></ul>' +
+      '<div class="nav"><button class="btn ghost" id="backBtn">← 回看最后一步</button><span class="grow"></span>' +
+      '<button class="btn primary" id="restartBtn">重新检查（清空进度）</button></div>';
+    document.getElementById('backBtn').onclick = () => goTo(STEPS.length - 1);
+    document.getElementById('restartBtn').onclick = resetAll;
+    renderOverlay(null, false);
+  }
+
+  function resetAll() {
+    if (!confirm('清空进度，从第 1 步重新开始？')) return;
+    state = {idx:0, done:[]};
+    mapFull = false;
+    renderAll();
+    window.scrollTo({top:0});
+  }
+  function goTo(n) {
+    state.idx = Math.max(0, Math.min(STEPS.length, n));
+    mapFull = false;
+    renderAll();
+  }
+  function updateFullBtn() { fullBtn.textContent = mapFull ? '回到本步放大' : '看整板'; }
+
+  function renderAll() {
+    if (state.idx >= STEPS.length) renderFinal();
+    else {
+      renderCard(STEPS[state.idx]);
+      renderOverlay(STEPS[state.idx], mapFull);
+    }
+    updateFullBtn();
+    renderOverview();
+    updateHeader();
+    save();
+  }
+
+  fullBtn.onclick = () => {
+    mapFull = !mapFull;
+    updateFullBtn();
+    if (state.idx >= STEPS.length) renderOverlay(null, false);
+    else renderOverlay(STEPS[state.idx], mapFull);
+  };
+  document.getElementById('resetBtn').onclick = resetAll;
+
+  let rsz = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(rsz);
+    rsz = setTimeout(() => {
+      if (state.idx >= STEPS.length) renderOverlay(null, false);
+      else renderOverlay(STEPS[state.idx], mapFull);
+    }, 120);
+  });
+
+  load();
+  renderAll();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# ESP-IDF 构建产物与本地配置
+build/
+sdkconfig
+sdkconfig.old
+
+# 本地 Wi-Fi 配置（含密码，不要提交；模板见 main/wifi_config.example.h）
+main/wifi_config.h
+
+# 编辑器 / 系统杂项
+.vscode/
+__pycache__/
+*.pyc
+.DS_Store
