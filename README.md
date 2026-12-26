@@ -1,5 +1,7 @@
 # 5v5APD 电源板（powerhub）— 中兴 F50 专用电源 / 控制板
 
+中文 | [English](README_EN.md)
+
 给**中兴 F50（ZTE F50 5G 随身 Wi-Fi / CPE）**做的 5 V USB-C 电源分配与控制板：
 一个 5 V USB-C 充电头从 J1 输入，CH224A 固定要 5 V；J3 以 Type-C 给 F50 供电（默认开启，对外声明 3 A），
 板载树莓派 5 风扇接口给 F50 散热、NTC 测温口贴 F50 铜板测温度、INA219 监测整板总电流/功率，
