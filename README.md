@@ -67,7 +67,7 @@ ESP-IDF v5.5.7 工程（FreeRTOS）。主要模块：
 | --- | --- |
 | `main/wifi_ota.c` | Wi-Fi 双网络：优先连主 Wi-Fi（固定 IP），连不上自动切备用 Wi-Fi（DHCP）并定时扫回主 Wi-Fi；HTTP 服务（端口 8080）与 `POST /update` OTA（从电脑拉取固件写入备用分区） |
 | `main/fan.c` | 风扇驱动：供电（IO9）与 PWM（IO11，25 kHz）+ 测速（IO12 PCNT） |
-| `main/fan_ctrl.c` | 风扇自动温控（NTC 探头）：>36 ℃ 开 50%，>45 ℃ 全速；<40 ℃ 降回 50%，<30 ℃ 关闭；探头异常全速保护 |
+| `main/fan_ctrl.c` | 风扇自动温控（NTC 探头）：>42 ℃ 开 50%，>50 ℃ 全速；<45 ℃ 降回 50%，<40 ℃ 关闭；探头异常全速保护 |
 | `main/f50.c` | F50 Type-C 输出开关（IO8，上电默认开）+ PD 握手状态（IO6）；OTA 重启前锁定引脚保持 F50 不断电 |
 | `main/power_mon.c` | INA219 采样（I2C IO4/IO5）；平时 5 s 一次，有人看网页时 250 ms 一次并平滑；过流保护 |
 | `main/ch224.c` | CH224A I2C 只读探测（本板为电平模式固定 5 V，I2C 未启用，预期无应答） |

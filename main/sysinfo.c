@@ -96,7 +96,7 @@ static esp_err_t status_handler(httpd_req_t *req)
 
     char buf[768];
     int n = snprintf(buf, sizeof(buf),
-        "{\"ver\":\"%s\",\"dbg\":8,\"build\":\"%s %s\",\"uptime_s\":%lld,\"rssi\":%d,\"reset\":\"%s\","
+        "{\"ver\":\"%s\",\"dbg\":10,\"build\":\"%s %s\",\"uptime_s\":%lld,\"rssi\":%d,\"reset\":\"%s\","
         "\"boot\":%u,\"stage\":%u,\"pstage\":%u,\"ctor\":%u,"
         "\"heap\":%" PRIu32 ",\"heap_min\":%" PRIu32 ",\"chip_temp\":%.1f,\"chip_temp_ok\":%d,"
         "\"ntc_temp\":%.1f,\"ntc_ok\":%d,\"ntc_mv\":%d,\"ntc_raw\":%d,\"ntc_good\":%d,\"ntc_err\":%d,"

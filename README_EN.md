@@ -69,7 +69,7 @@ ESP-IDF v5.5.7 project (FreeRTOS). Main modules:
 | --- | --- |
 | `main/wifi_ota.c` | Dual-network Wi-Fi: connects to the primary network first (static IP), falls back to the secondary network (DHCP) when unavailable and periodically scans for the primary; HTTP server (port 8080) and `POST /update` OTA (pulls firmware from a PC and writes it to the inactive partition) |
 | `main/fan.c` | Fan driver: power (IO9) and PWM (IO11, 25 kHz) + tach (IO12 PCNT) |
-| `main/fan_ctrl.c` | Automatic fan control from the NTC probe: >36 °C → 50%, >45 °C → full speed; <40 °C → back to 50%, <30 °C → off; probe fault → full speed |
+| `main/fan_ctrl.c` | Automatic fan control from the NTC probe: >42 °C → 50%, >50 °C → full speed; <45 °C → back to 50%, <40 °C → off; probe fault → full speed |
 | `main/f50.c` | F50 Type-C output switch (IO8, on by default) + PD handshake status (IO6); holds the pin across an OTA restart so the F50 stays powered |
 | `main/power_mon.c` | INA219 sampling (I2C IO4/IO5); once every 5 s normally, every 250 ms with smoothing while a page is open; overcurrent protection |
 | `main/ch224.c` | CH224A read-only I2C probe (this board uses level mode for a fixed 5 V, I2C is unused, no ACK is expected) |

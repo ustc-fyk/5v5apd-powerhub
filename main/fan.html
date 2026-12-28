@@ -59,7 +59,7 @@ button:active{background:#d8d8d8}
   <tr><th>实际 PWM 占空比</th><td id="pwmText">0%</td></tr>
   <tr><th>实测转速</th><td id="rpm">0 RPM</td></tr>
 </table>
-<div class="note">自动温控：&gt;36 ℃ 开 50%，&gt;45 ℃ 全速；&lt;40 ℃ 降回 50%，&lt;30 ℃ 关闭；NTC 探头异常时全速保护。</div>
+<div class="note">自动温控：&gt;42 ℃ 开 50%，&gt;50 ℃ 全速；&lt;45 ℃ 降回 50%，&lt;40 ℃ 关闭；NTC 探头异常时全速保护。</div>
 
 <h2>系统</h2>
 <table>
@@ -141,7 +141,7 @@ function fmtUptime(sec) {
 
 function renderFan() {
   if (fan.power) {
-    let text = '开启 · ' + fan.duty + '%';
+    let text = fan.duty >= 100 ? '开启 · 全速' : '开启 · ' + fan.duty + '%';
     if (sys && !sys.ntc_ok && fan.duty >= 100) text = '开启 · 全速（NTC 探头异常保护）';
     el.fanPow.textContent = text;
   } else {

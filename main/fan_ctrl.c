@@ -9,10 +9,10 @@
 static const char *TAG = "fan_ctrl";
 
 // 温度阈值（℃），按滤波后的温度判断
-#define FAN_ON_HALF_C      36.0f   // 升温：高于此值开 50%
-#define FAN_ON_FULL_C      45.0f   // 升温：高于此值全速
-#define FAN_DOWN_HALF_C    40.0f   // 降温：低于此值从全速降回 50%
-#define FAN_OFF_C          30.0f   // 降温：低于此值关闭
+#define FAN_ON_HALF_C      42.0f   // 升温：高于此值开 50%
+#define FAN_ON_FULL_C      50.0f   // 升温：高于此值全速
+#define FAN_DOWN_HALF_C    45.0f   // 降温：低于此值从全速降回 50%
+#define FAN_OFF_C          40.0f   // 降温：低于此值关闭
 #define FAN_BAD_MAX        3       // 连续无效读数达到此次数 → 探头故障，全速保护
 #define FAN_SAMPLE_MS      1000
 #define FAN_FILTER_ALPHA   0.3f    // 一阶滤波系数（约 3 s 时间常数）
