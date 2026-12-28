@@ -10,7 +10,9 @@ and an ESP32-S3 provides a Wi-Fi control web page, history charts and HTTP OTA f
 
 The ESP32-S3 connects to the Wi-Fi hotspot broadcast by the F50 itself, so J3 must stay powered: the firmware keeps the F50
 output on at boot and holds the control pin across an OTA restart; only board-level overcurrent protection (4.5 A for 1.5 s)
-turns the F50 off.
+turns the F50 off. The firmware tries the F50 hotspot first (static IP); if it cannot connect within about 20 s it
+automatically falls back to a secondary Wi-Fi network configured in `wifi_config.h` (e.g. a phone hotspot, DHCP) and
+keeps scanning for the F50 hotspot, switching back as soon as it reappears.
 
 ![PCB preview](hardware/preview-pcb.webp)
 
@@ -65,16 +67,17 @@ ESP-IDF v5.5.7 project (FreeRTOS). Main modules:
 
 | File | Purpose |
 | --- | --- |
-| `main/wifi_ota.c` | Wi-Fi STA + static IP; HTTP server (port 8080) and `POST /update` OTA (pulls firmware from a PC and writes it to the inactive partition) |
-| `main/fan.c` | Fan power (IO9) and PWM (IO11, 25 kHz; slider 1–100% maps to PWM 22–100%, 0 = off) + tach (IO12 PCNT) |
+| `main/wifi_ota.c` | Dual-network Wi-Fi: connects to the primary network first (static IP), falls back to the secondary network (DHCP) when unavailable and periodically scans for the primary; HTTP server (port 8080) and `POST /update` OTA (pulls firmware from a PC and writes it to the inactive partition) |
+| `main/fan.c` | Fan driver: power (IO9) and PWM (IO11, 25 kHz) + tach (IO12 PCNT) |
+| `main/fan_ctrl.c` | Automatic fan control from the NTC probe: >36 °C → 50%, >45 °C → full speed; <40 °C → back to 50%, <30 °C → off; probe fault → full speed |
 | `main/f50.c` | F50 Type-C output switch (IO8, on by default) + PD handshake status (IO6); holds the pin across an OTA restart so the F50 stays powered |
 | `main/power_mon.c` | INA219 sampling (I2C IO4/IO5); once every 5 s normally, every 250 ms with smoothing while a page is open; overcurrent protection |
 | `main/ch224.c` | CH224A read-only I2C probe (this board uses level mode for a fixed 5 V, I2C is unused, no ACK is expected) |
-| `main/ntc.c` | NTC temperature conversion (B equation; reading is invalid when the probe is unplugged) |
+| `main/ntc.c` | NTC temperature conversion (B equation; reading is invalid when the probe is unplugged); drives the automatic fan control |
 | `main/sysinfo.c` | `/status`: firmware version, uptime, RSSI, reset reason, memory, chip temperature, etc. |
 | `main/history.c` | History ring buffers: one sample every 60 s for 24 h normally, one every 5 s for 1 h while a page is open (RAM only, cleared on reboot) |
 | `main/viewers.c` | Page access gate: at most 2 viewer pages at a time; a 3rd page evicts the oldest one |
-| `main/fan.html` | Control web page (embedded in the firmware): power readouts, PD status, F50 switch, fan control, system info, history charts |
+| `main/fan.html` | Control web page (embedded in the firmware): power readouts, PD status, F50 switch, automatic fan status, system info, history charts |
 | `main/main.c` | Initialization + the RTOS lesson 1 producer/consumer example tasks |
 
 ### HTTP interface
@@ -82,7 +85,7 @@ ESP-IDF v5.5.7 project (FreeRTOS). Main modules:
 | Path | Description |
 | --- | --- |
 | `GET /` | Control web page |
-| `GET /fan`, `POST /fan?power=0/1&duty=0..100` | Fan status / settings |
+| `GET /fan` | Fan status (automatic NTC control, read-only) |
 | `GET /f50`, `POST /f50?on=0/1` | F50 output status / switch |
 | `GET /status` | System status JSON |
 | `GET /history?span=300..86400[&since=T]` | History samples |
@@ -97,7 +100,7 @@ Requires ESP-IDF v5.5.7.
 ```bash
 # 1. Configure Wi-Fi (wifi_config.h is not tracked by git)
 cp main/wifi_config.example.h main/wifi_config.h
-# Edit main/wifi_config.h and fill in the 2.4 GHz Wi-Fi SSID / password / static IP
+# Edit main/wifi_config.h and fill in the primary Wi-Fi (static IP) and fallback Wi-Fi (DHCP) SSIDs / passwords
 
 # 2. Build
 idf.py set-target esp32s3

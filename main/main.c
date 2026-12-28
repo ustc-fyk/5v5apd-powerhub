@@ -6,6 +6,7 @@
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_psram.h"
 #include "esp_system.h"
@@ -13,12 +14,26 @@
 #include "esp_ota_ops.h"
 #include "wifi_ota.h"
 #include "fan.h"
+#include "fan_ctrl.h"
 #include "f50.h"
 #include "power_mon.h"
 #include "ch224.h"
 #include "sysinfo.h"
 #include "ntc.h"
 #include "history.h"
+#include "trace.h"
+
+RTC_NOINIT_ATTR boot_trace_t g_rtc;
+
+#define BOOT_MAGIC 0x5A5A5A01u
+
+// 构造函数在 app_main 之前运行：只计数，不动 stage
+static void __attribute__((constructor)) boot_trace_ctor(void)
+{
+    if (g_rtc.magic == BOOT_MAGIC) {
+        g_rtc.ctor_count++;
+    }
+}
 
 static const char *TAG = "lesson1";
 
@@ -51,6 +66,17 @@ static void consumer_task(void *arg)
 
 void app_main(void)
 {
+    if (g_rtc.magic != BOOT_MAGIC) {
+        g_rtc.magic = BOOT_MAGIC;
+        g_rtc.boot_count = 0;
+        g_rtc.stage = 0;
+        g_rtc.prev_stage = 0;
+        g_rtc.ctor_count = 0;
+    }
+    g_rtc.boot_count++;
+    g_rtc.prev_stage = g_rtc.stage;
+    g_rtc.stage = 1;
+
     esp_err_t nvs_err = nvs_flash_init();
     if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -85,7 +111,7 @@ void app_main(void)
     xTaskCreate(consumer_task, "consumer", 3072, NULL, 5, NULL);
     ESP_LOGI(TAG, "已创建 producer / consumer 两个任务，开始在队列上传数据");
 
-    // 风扇控制初始化：FAN_5V 上电默认关闭，之后用浏览器打开 http://<板子IP>:8080/ 调速
+    // 风扇驱动初始化：FAN_5V 上电默认关闭，之后由 NTC 温度自动控制（fan_ctrl）
     fan_init();
     // F50 Type-C 输出控制：IO8 开关，IO6 读 CH224A PD_PG，上电默认开启
     f50_init();
@@ -97,11 +123,14 @@ void app_main(void)
     sysinfo_init();
     // NTC 探头测温（J6 外接 10k B3950，ADC1_CH0 / IO1；探头未接时读为无效）
     ntc_init();
+    // 风扇自动温控：>36 ℃ 开 50%，>45 ℃ 全速；<40 ℃ 降回 50%，<30 ℃ 关闭；探头异常全速保护
+    fan_ctrl_init();
     // 历史曲线：平时每 60 秒记录一次（存 24 小时），打开网页时每 5 秒记录一次（另存 1 小时）
     history_init();
 
     // 固件启动正常，向 bootloader 确认当前固件有效（取消 OTA 回滚）
     esp_ota_mark_app_valid_cancel_rollback();
+    g_boot_stage = 2;
 
     // 连 Wi-Fi，并启动 OTA HTTP 服务（电脑发来更新请求时才从电脑拉固件）
     wifi_ota_start();

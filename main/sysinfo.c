@@ -4,6 +4,7 @@
 #include "esp_app_desc.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -13,7 +14,7 @@
 #include "ch224.h"
 #include "ntc.h"
 #include "viewers.h"
-#include "wifi_config.h"
+#include "trace.h"
 
 static const char *TAG = "sysinfo";
 
@@ -65,9 +66,18 @@ static esp_err_t status_handler(httpd_req_t *req)
     const esp_app_desc_t *app = esp_app_get_description();
 
     int rssi = 0;
+    char ssid[33] = "";
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
         rssi = ap.rssi;  // 0 = 未连接（真实 RSSI 是负数）
+        snprintf(ssid, sizeof(ssid), "%.32s", (const char *)ap.ssid);
+    }
+
+    char ip_str[16] = "";
+    esp_netif_t *sta_netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t ip_info;
+    if (sta_netif != NULL && esp_netif_get_ip_info(sta_netif, &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
+        esp_ip4addr_ntoa(&ip_info.ip, ip_str, sizeof(ip_str));
     }
 
     float chip_temp = 0.0f;
@@ -81,22 +91,27 @@ static esp_err_t status_handler(httpd_req_t *req)
 
     float ntc_temp = 0.0f;
     bool ntc_ok = ntc_get_temp(&ntc_temp);
+    ntc_diag_t nd;
+    ntc_get_diag(&nd);
 
     char buf[768];
     int n = snprintf(buf, sizeof(buf),
-        "{\"ver\":\"%s\",\"build\":\"%s %s\",\"uptime_s\":%lld,\"rssi\":%d,\"reset\":\"%s\","
+        "{\"ver\":\"%s\",\"dbg\":8,\"build\":\"%s %s\",\"uptime_s\":%lld,\"rssi\":%d,\"reset\":\"%s\","
+        "\"boot\":%u,\"stage\":%u,\"pstage\":%u,\"ctor\":%u,"
         "\"heap\":%" PRIu32 ",\"heap_min\":%" PRIu32 ",\"chip_temp\":%.1f,\"chip_temp_ok\":%d,"
-        "\"ntc_temp\":%.1f,\"ntc_ok\":%d,"
+        "\"ntc_temp\":%.1f,\"ntc_ok\":%d,\"ntc_mv\":%d,\"ntc_raw\":%d,\"ntc_good\":%d,\"ntc_err\":%d,"
         "\"ip\":\"%s\",\"ssid\":\"%s\",\"ocp\":%d,\"ocp_limit\":%d,"
         "\"ch224\":{\"ok\":%d,\"addr\":%u,\"status\":%u,\"pd\":%d,\"qc2\":%d,\"qc3\":%d,\"bc\":%d,"
         "\"epr_act\":%d,\"epr_exist\":%d,\"avs_exist\":%d,\"max_cur_ma\":%d}}",
         app->version, app->date, app->time,
         (long long)(esp_timer_get_time() / 1000000),
         rssi, reset_reason_str(esp_reset_reason()),
+        (unsigned)g_boot_count, (unsigned)g_boot_stage, (unsigned)g_prev_stage,
+        (unsigned)g_ctor_count,
         (uint32_t)esp_get_free_heap_size(), (uint32_t)esp_get_minimum_free_heap_size(),
         (double)chip_temp, temp_ok ? 1 : 0,
-        (double)ntc_temp, ntc_ok ? 1 : 0,
-        WIFI_STATIC_IP, WIFI_SSID,
+        (double)ntc_temp, ntc_ok ? 1 : 0, nd.mv, nd.raw, nd.good, nd.init_err,
+        ip_str, ssid,
         power_mon_ocp_tripped() ? 1 : 0, power_mon_ocp_limit_ma(),
         pd.ok ? 1 : 0, (unsigned)pd.addr, (unsigned)pd.status,
         pd.pd ? 1 : 0, pd.qc2 ? 1 : 0, pd.qc3 ? 1 : 0, pd.bc ? 1 : 0,

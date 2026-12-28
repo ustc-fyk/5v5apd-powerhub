@@ -17,7 +17,6 @@ button{font:inherit;font-size:13px;padding:3px 12px;margin-left:8px;border:1px s
   background:#f4f4f4;color:#111;cursor:pointer}
 button:hover{background:#e6e6e6}
 button:active{background:#d8d8d8}
-input[type=range]{width:240px;max-width:60%;vertical-align:middle}
 .bad{color:#b00020}
 #msg{color:#b00020;font-size:13px;min-height:1.3em;margin-top:10px}
 .chart-legend{font-size:12px;color:#333;margin:4px 0 6px}
@@ -55,12 +54,12 @@ input[type=range]{width:240px;max-width:60%;vertical-align:middle}
 
 <h2>风扇（J4）</h2>
 <table>
-  <tr><th>风扇电源</th><td><span id="fanPow">—</span><button id="fanBtn" type="button">—</button></td></tr>
-  <tr><th>目标转速</th><td><input id="speed" type="range" min="0" max="100" step="1" value="0"><span id="speedText">0%</span></td></tr>
+  <tr><th>控制方式</th><td>自动（NTC 探头温控）</td></tr>
+  <tr><th>风扇状态</th><td id="fanPow">—</td></tr>
   <tr><th>实际 PWM 占空比</th><td id="pwmText">0%</td></tr>
   <tr><th>实测转速</th><td id="rpm">0 RPM</td></tr>
 </table>
-<div class="note">滑块 1–100% 线性对应 PWM 22–100%（4 线风扇低于约 20% 占空比会转转停停）；0 = 关闭风扇。</div>
+<div class="note">自动温控：&gt;36 ℃ 开 50%，&gt;45 ℃ 全速；&lt;40 ℃ 降回 50%，&lt;30 ℃ 关闭；NTC 探头异常时全速保护。</div>
 
 <h2>系统</h2>
 <table>
@@ -68,6 +67,7 @@ input[type=range]{width:240px;max-width:60%;vertical-align:middle}
   <tr><th>运行时间</th><td id="uptime">—</td></tr>
   <tr><th>Wi-Fi 信号</th><td id="rssi">—</td></tr>
   <tr><th>IP 地址</th><td id="ip">—</td></tr>
+  <tr><th>当前 Wi-Fi</th><td id="ssid">—</td></tr>
   <tr><th>复位原因</th><td id="reset">—</td></tr>
   <tr><th>空闲内存</th><td id="heap">—</td></tr>
   <tr><th>芯片温度（片内）</th><td id="temp">—</td></tr>
@@ -94,14 +94,12 @@ const el = {
   vbus: $('vbus'), cur: $('cur'), pwr: $('pwr'), ocp: $('ocp'),
   pd: $('pd'),
   f50: $('f50'), f50Btn: $('f50Btn'),
-  fanPow: $('fanPow'), fanBtn: $('fanBtn'), speed: $('speed'), speedText: $('speedText'),
-  pwmText: $('pwmText'), rpm: $('rpm'),
-  ver: $('ver'), uptime: $('uptime'), rssi: $('rssi'), ip: $('ip'),
+  fanPow: $('fanPow'), pwmText: $('pwmText'), rpm: $('rpm'),
+  ver: $('ver'), uptime: $('uptime'), rssi: $('rssi'), ip: $('ip'), ssid: $('ssid'),
   reset: $('reset'), heap: $('heap'), temp: $('temp'), ntc: $('ntc'),
   msg: $('msg'), chartNote: $('chartNote'),
 };
 
-const MIN_DUTY = 22;
 const RESET_NAMES = {
   POWERON: '上电', EXT: '外部复位', SW: '软件复位（OTA/重启）', PANIC: '程序崩溃',
   INT_WDT: '中断看门狗', TASK_WDT: '任务看门狗', WDT: '看门狗', DEEPSLEEP: '深睡唤醒',
@@ -111,14 +109,8 @@ const RESET_NAMES = {
 let fan = { power: 0, duty: 0, rpm: 0, ina: 0, vbus_mv: 0, cur_ma: 0, pwr_mw: 0 };
 let f50 = { on: 0, pd: 0 };
 let sys = null;
-let speed = 0;
-let lastSpeed = 50;
-let dragging = false;
-let lastFanEdit = 0;
 let lastF50Edit = 0;
-let fanSeq = 0;
 let f50Seq = 0;
-let dutyTimer = null;
 const VHDR = { 'X-Viewer': '1' };
 let kicked = false;
 let pollTimer = null;
@@ -132,28 +124,6 @@ function onKicked() {
   pollTimer = null;
   histTimer = null;
   el.msg.textContent = '同时最多 2 个页面访问：本页已被新打开的页面断开。刷新本页可重新接入。';
-}
-
-function speedToDuty(s) {
-  if (s <= 0) return 0;
-  return Math.round(MIN_DUTY + (100 - MIN_DUTY) * (s - 1) / 99);
-}
-
-function dutyToSpeed(d) {
-  if (d <= 0) return 0;
-  if (d < MIN_DUTY) return 1;
-  return Math.round(1 + (d - MIN_DUTY) * 99 / (100 - MIN_DUTY));
-}
-
-function showSpeed() {
-  el.speedText.textContent = speed + '%';
-  el.pwmText.textContent = speedToDuty(speed) + '%';
-}
-
-function setSpeed(v) {
-  speed = v;
-  el.speed.value = v;
-  showSpeed();
 }
 
 function fmtCur(ma) {
@@ -170,8 +140,14 @@ function fmtUptime(sec) {
 }
 
 function renderFan() {
-  el.fanPow.textContent = fan.power ? '开启' : '关闭';
-  el.fanBtn.textContent = fan.power ? '关闭风扇' : '开启风扇';
+  if (fan.power) {
+    let text = '开启 · ' + fan.duty + '%';
+    if (sys && !sys.ntc_ok && fan.duty >= 100) text = '开启 · 全速（NTC 探头异常保护）';
+    el.fanPow.textContent = text;
+  } else {
+    el.fanPow.textContent = '关闭';
+  }
+  el.pwmText.textContent = fan.duty + '%';
   el.rpm.textContent = fan.rpm + ' RPM';
   if (fan.ina) {
     el.vbus.textContent = (fan.vbus_mv / 1000).toFixed(2) + ' V';
@@ -182,10 +158,6 @@ function renderFan() {
     el.cur.textContent = '—';
     el.pwr.textContent = '未检测到 INA219';
   }
-  if (!dragging && Date.now() - lastFanEdit > 1500 && fan.duty !== speedToDuty(speed)) {
-    setSpeed(dutyToSpeed(fan.duty));
-  }
-  if (fan.power && speed > 0) lastSpeed = speed;
 }
 
 function renderF50() {
@@ -200,6 +172,7 @@ function renderSys() {
   el.uptime.textContent = fmtUptime(sys.uptime_s);
   el.rssi.textContent = sys.rssi === 0 ? '未连接' : sys.rssi + ' dBm';
   el.ip.textContent = sys.ip;
+  el.ssid.textContent = sys.ssid || '未连接';
   el.reset.textContent = (RESET_NAMES[sys.reset] || sys.reset) + '（' + sys.reset + '）';
   el.heap.textContent = (sys.heap / 1024).toFixed(1) + ' KB（历史最小 ' + (sys.heap_min / 1024).toFixed(1) + ' KB）';
   el.temp.textContent = sys.chip_temp_ok ? sys.chip_temp.toFixed(1) + ' °C' : '不可用';
@@ -211,21 +184,6 @@ function renderSys() {
   } else {
     el.ocp.textContent = '正常（阈值 ' + (sys.ocp_limit / 1000).toFixed(2) + ' A）';
     el.ocp.className = '';
-  }
-}
-
-async function postFan(params) {
-  lastFanEdit = Date.now();
-  const mySeq = ++fanSeq;
-  try {
-    const r = await fetch('/fan?' + new URLSearchParams(params), { method: 'POST', headers: VHDR });
-    if (r.status === 503) { onKicked(); return; }
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const data = await r.json();
-    if (mySeq === fanSeq) { fan = data; renderFan(); }
-    if (!kicked) el.msg.textContent = '';
-  } catch (e) {
-    if (!kicked) el.msg.textContent = '控制请求失败：' + e.message;
   }
 }
 
@@ -244,39 +202,6 @@ async function postF50(params) {
   }
 }
 
-function sendSpeed() {
-  dutyTimer = null;
-  if (speed > 0) {
-    lastSpeed = speed;
-    postFan({ power: 1, duty: speedToDuty(speed) });
-  } else {
-    postFan({ power: 0, duty: 0 });
-  }
-}
-
-el.speed.addEventListener('input', () => {
-  dragging = true;
-  speed = Number(el.speed.value);
-  showSpeed();
-  if (dutyTimer === null) dutyTimer = setTimeout(sendSpeed, 120);
-});
-el.speed.addEventListener('change', () => {
-  dragging = false;
-  speed = Number(el.speed.value);
-  if (dutyTimer !== null) { clearTimeout(dutyTimer); dutyTimer = null; }
-  sendSpeed();
-});
-
-el.fanBtn.addEventListener('click', () => {
-  if (fan.power) {
-    postFan({ power: 0 });
-  } else {
-    if (speed <= 0) setSpeed(lastSpeed);
-    lastSpeed = speed;
-    postFan({ power: 1, duty: speedToDuty(speed) });
-  }
-});
-
 el.f50Btn.addEventListener('click', () => {
   postF50({ on: f50.on ? 0 : 1 });
 });
@@ -285,7 +210,6 @@ let pollBusy = false;
 async function poll() {
   if (kicked || document.hidden || pollBusy) return;
   pollBusy = true;
-  const myFanSeq = fanSeq;
   const myF50Seq = f50Seq;
   try {
     const [rf, r5, rs] = await Promise.all([
@@ -298,7 +222,8 @@ async function poll() {
     const fanData = await rf.json();
     const f50Data = await r5.json();
     sys = await rs.json();
-    if (myFanSeq === fanSeq && Date.now() - lastFanEdit >= 1200) { fan = fanData; renderFan(); }
+    fan = fanData;
+    renderFan();
     if (myF50Seq === f50Seq && Date.now() - lastF50Edit >= 1200) { f50 = f50Data; renderF50(); }
     renderSys();
     if (!kicked) el.msg.textContent = '';

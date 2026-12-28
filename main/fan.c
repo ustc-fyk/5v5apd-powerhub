@@ -1,6 +1,5 @@
 #include <stdbool.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -53,7 +52,7 @@ static void fan_apply_locked(void)
 }
 
 // power / duty 传 -1 表示该项不变
-static void fan_update(int power, int duty)
+void fan_set(int power, int duty)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     bool was_on = s_power;
@@ -259,43 +258,11 @@ static esp_err_t fan_get_handler(httpd_req_t *req)
     return send_fan_state(req);
 }
 
-static esp_err_t fan_post_handler(httpd_req_t *req)
-{
-    if (!viewers_admit(req, false)) {
-        return ESP_OK;
-    }
-    power_mon_touch();
-    char query[64];
-    char val[16];
-    int power = -1;
-    int duty = -1;
-
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
-        if (httpd_query_key_value(query, "power", val, sizeof(val)) == ESP_OK) {
-            power = atoi(val) != 0 ? 1 : 0;
-        }
-        if (httpd_query_key_value(query, "duty", val, sizeof(val)) == ESP_OK) {
-            duty = atoi(val);
-            if (duty < 0) {
-                duty = 0;
-            }
-            if (duty > 100) {
-                duty = 100;
-            }
-        }
-    }
-    if (power >= 0 || duty >= 0) {
-        fan_update(power, duty);
-    }
-    return send_fan_state(req);
-}
-
 void fan_http_register(httpd_handle_t server)
 {
     static const httpd_uri_t uris[] = {
         { .uri = "/", .method = HTTP_GET, .handler = fan_page_handler, .user_ctx = NULL },
         { .uri = "/fan", .method = HTTP_GET, .handler = fan_get_handler, .user_ctx = NULL },
-        { .uri = "/fan", .method = HTTP_POST, .handler = fan_post_handler, .user_ctx = NULL },
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         esp_err_t err = httpd_register_uri_handler(server, &uris[i]);

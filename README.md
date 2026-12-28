@@ -9,6 +9,8 @@
 
 ESP32-S3 连的是 F50 自己发出的 Wi-Fi 热点，所以 J3 必须保持供电：固件里 F50 上电默认开启，
 OTA 重启前会锁住控制引脚不让 F50 掉电；只有整板过流保护（4.5 A 持续 1.5 s）时才会关断 F50。
+固件优先连 F50 的热点（固定 IP），约 20 秒连不上会自动切到 `wifi_config.h` 里配置的备用 Wi-Fi（手机热点，DHCP 自动获取 IP），
+并在备用网络上持续扫描 F50 热点，回来后自动切回。
 
 ![PCB 预览](hardware/preview-pcb.webp)
 
@@ -63,16 +65,17 @@ ESP-IDF v5.5.7 工程（FreeRTOS）。主要模块：
 
 | 文件 | 功能 |
 | --- | --- |
-| `main/wifi_ota.c` | Wi-Fi STA + 静态 IP；HTTP 服务（端口 8080）与 `POST /update` OTA（从电脑拉取固件写入备用分区） |
-| `main/fan.c` | 风扇供电（IO9）与 PWM（IO11，25 kHz，滑块 1–100% 映射 PWM 22–100%，0 = 关闭）+ 测速（IO12 PCNT） |
+| `main/wifi_ota.c` | Wi-Fi 双网络：优先连主 Wi-Fi（固定 IP），连不上自动切备用 Wi-Fi（DHCP）并定时扫回主 Wi-Fi；HTTP 服务（端口 8080）与 `POST /update` OTA（从电脑拉取固件写入备用分区） |
+| `main/fan.c` | 风扇驱动：供电（IO9）与 PWM（IO11，25 kHz）+ 测速（IO12 PCNT） |
+| `main/fan_ctrl.c` | 风扇自动温控（NTC 探头）：>36 ℃ 开 50%，>45 ℃ 全速；<40 ℃ 降回 50%，<30 ℃ 关闭；探头异常全速保护 |
 | `main/f50.c` | F50 Type-C 输出开关（IO8，上电默认开）+ PD 握手状态（IO6）；OTA 重启前锁定引脚保持 F50 不断电 |
 | `main/power_mon.c` | INA219 采样（I2C IO4/IO5）；平时 5 s 一次，有人看网页时 250 ms 一次并平滑；过流保护 |
 | `main/ch224.c` | CH224A I2C 只读探测（本板为电平模式固定 5 V，I2C 未启用，预期无应答） |
-| `main/ntc.c` | NTC 温度换算（B 方程，探头未接时读出无效） |
+| `main/ntc.c` | NTC 温度换算（B 方程，探头未接时读出无效），驱动风扇自动温控 |
 | `main/sysinfo.c` | `/status`：固件版本、运行时间、RSSI、复位原因、内存、片内温度等 |
 | `main/history.c` | 历史曲线环形缓冲：平时 60 s 一条存 24 h，网页打开时 5 s 一条另存 1 h（仅 RAM，重启清空） |
 | `main/viewers.c` | 页面访问限制：最多同时 2 个页面，第 3 个打开时挤掉最早打开的页面 |
-| `main/fan.html` | 控制网页（内嵌进固件）：电源读数、PD 状态、F50 开关、风扇控制、系统信息、历史曲线 |
+| `main/fan.html` | 控制网页（内嵌进固件）：电源读数、PD 状态、F50 开关、风扇自动温控状态、系统信息、历史曲线 |
 | `main/main.c` | 初始化 + RTOS 第 1 课的生产者/消费者示例任务 |
 
 ### HTTP 接口
@@ -80,7 +83,7 @@ ESP-IDF v5.5.7 工程（FreeRTOS）。主要模块：
 | 路径 | 说明 |
 | --- | --- |
 | `GET /` | 控制网页 |
-| `GET /fan`、`POST /fan?power=0/1&duty=0..100` | 风扇状态 / 设置 |
+| `GET /fan` | 风扇状态（NTC 自动温控，只读） |
 | `GET /f50`、`POST /f50?on=0/1` | F50 输出状态 / 开关 |
 | `GET /status` | 系统状态 JSON |
 | `GET /history?span=300..86400[&since=T]` | 历史采样点 |
@@ -95,7 +98,7 @@ ESP-IDF v5.5.7 工程（FreeRTOS）。主要模块：
 ```bash
 # 1. 配置 Wi-Fi（wifi_config.h 不入库）
 cp main/wifi_config.example.h main/wifi_config.h
-# 编辑 main/wifi_config.h，填入 2.4 GHz Wi-Fi 的 SSID / 密码 / 静态 IP
+# 编辑 main/wifi_config.h，填入主 Wi-Fi（固定 IP）和备用 Wi-Fi（DHCP）的 SSID / 密码
 
 # 2. 构建
 idf.py set-target esp32s3

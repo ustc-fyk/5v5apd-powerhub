@@ -9,3 +9,13 @@ void ntc_init(void);
 
 // 读一次温度（℃）。探头未接 / 短路 / ADC 未就绪时返回 false
 bool ntc_get_temp(float *temp_c);
+
+typedef struct {
+    int init_err;   // 0 = 正常，否则为 ADC 初始化失败的 esp_err_t 错误码
+    int raw;        // 最近一次 ADC 原始码
+    int mv;         // 最近一次换算电压（mV）
+    int good;       // 最近一次 8 次采样里成功的次数
+} ntc_diag_t;
+
+// 诊断信息：排查接线 / ADC 初始化问题
+void ntc_get_diag(ntc_diag_t *out);

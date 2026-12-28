@@ -28,6 +28,10 @@ static const char *TAG = "ntc";
 static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali;
 static SemaphoreHandle_t s_lock;
+static int s_init_err;
+static int s_last_raw;
+static int s_last_mv;
+static int s_last_good;
 
 void ntc_init(void)
 {
@@ -45,6 +49,7 @@ void ntc_init(void)
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "ADC 初始化失败：%s，NTC 温度不可用", esp_err_to_name(err));
+        s_init_err = (int)err;
         s_adc = NULL;
         return;
     }
@@ -83,6 +88,9 @@ bool ntc_get_temp(float *temp_c)
     } else {
         mv = raw * 3100 / 4095;
     }
+    s_last_raw = raw;
+    s_last_mv = mv;
+    s_last_good = good;
     xSemaphoreGive(s_lock);
 
     if (good == 0 || raw >= 4090 || mv >= NTC_OPEN_MV || mv <= NTC_SHORT_MV) {
@@ -92,4 +100,12 @@ bool ntc_get_temp(float *temp_c)
     float t_k = 1.0f / (1.0f / NTC_T25_K + logf(r / NTC_R25_OHM) / NTC_BETA);
     *temp_c = t_k - 273.15f;
     return true;
+}
+
+void ntc_get_diag(ntc_diag_t *out)
+{
+    out->init_err = s_init_err;
+    out->raw = s_last_raw;
+    out->mv = s_last_mv;
+    out->good = s_last_good;
 }

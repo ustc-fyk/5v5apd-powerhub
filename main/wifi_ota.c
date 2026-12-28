@@ -1,4 +1,5 @@
 #include <string.h>
+#include <stdbool.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
@@ -16,37 +17,194 @@
 #include "f50.h"
 #include "sysinfo.h"
 #include "history.h"
+#include "trace.h"
 
 static const char *TAG = "ota";
 
 #define OTA_URL_MAX_LEN  192
 
-static int s_retry_count;
+// 双网络：优先连主 Wi-Fi（WIFI_SSID，固定 IP）；PRIMARY_WAIT_MS 内连不上就改连备用 Wi-Fi
+// （WIFI_FALLBACK_SSID，DHCP）。待在备用网络上时每 FALLBACK_PROBE_MS 扫一次主网络，扫到就切回去。
+#define PRIMARY_WAIT_MS      20000
+#define FALLBACK_WAIT_MS     15000
+#define FALLBACK_PROBE_MS    30000
+#define CONNECT_RETRY_MS     500
+
+typedef enum { LINK_IDLE = 0, LINK_CONNECTING, LINK_UP } link_state_t;
+
+typedef struct {
+    const char *ssid;
+    const char *password;
+    const char *static_ip;       // NULL 表示用 DHCP
+    const char *static_netmask;
+    const char *static_gw;
+} wifi_net_t;
+
+static const wifi_net_t s_nets[] = {
+    { WIFI_SSID, WIFI_PASSWORD, WIFI_STATIC_IP, WIFI_STATIC_NETMASK, WIFI_STATIC_GW },
+    { WIFI_FALLBACK_SSID, WIFI_FALLBACK_PASSWORD, NULL, NULL, NULL },
+};
+#define NET_PRIMARY   0
+#define NET_FALLBACK  1
+
 static httpd_handle_t s_httpd;
+static esp_netif_t *s_sta_netif;
+static TaskHandle_t s_ctrl_task;
+static volatile int s_net_idx;          // 正在连接/已连接的网络下标
+static volatile link_state_t s_link;
+static volatile bool s_got_ip;
 
 static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t event_id, void *event_data)
 {
     if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+        if (s_ctrl_task != NULL) {
+            xTaskNotifyGive(s_ctrl_task);
+        }
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_CONNECTED) {
-        // 固定 IP：关联上 AP 后停掉 DHCP 客户端，改用 wifi_config.h 里的静态地址
-        esp_netif_t *netif = (esp_netif_t *)arg;
+        const wifi_net_t *net = &s_nets[s_net_idx];
         esp_netif_ip_info_t ip = {0};
-        esp_netif_str_to_ip4(WIFI_STATIC_IP, &ip.ip);
-        esp_netif_str_to_ip4(WIFI_STATIC_NETMASK, &ip.netmask);
-        esp_netif_str_to_ip4(WIFI_STATIC_GW, &ip.gw);
-        esp_netif_dhcpc_stop(netif);
-        ESP_ERROR_CHECK(esp_netif_set_ip_info(netif, &ip));
-        ESP_LOGI(TAG, "使用静态 IP %s / %s，网关 %s", WIFI_STATIC_IP, WIFI_STATIC_NETMASK, WIFI_STATIC_GW);
+        if (net->static_ip != NULL) {
+            // 主网络：关联上 AP 后停掉 DHCP 客户端，改用 wifi_config.h 里的固定地址
+            esp_netif_dhcpc_stop(s_sta_netif);
+            esp_netif_str_to_ip4(net->static_ip, &ip.ip);
+            esp_netif_str_to_ip4(net->static_netmask, &ip.netmask);
+            esp_netif_str_to_ip4(net->static_gw, &ip.gw);
+            esp_netif_set_ip_info(s_sta_netif, &ip);
+            ESP_LOGI(TAG, "使用静态 IP %s / %s，网关 %s", net->static_ip, net->static_netmask, net->static_gw);
+        } else {
+            // 备用网络：DHCP 自动获取（dhcpc_start 内部会清掉之前设过的固定 IP）
+            esp_netif_dhcpc_stop(s_sta_netif);
+            esp_netif_dhcpc_start(s_sta_netif);
+            ESP_LOGI(TAG, "使用 DHCP 自动获取 IP");
+        }
+        s_link = LINK_UP;
     } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
         wifi_event_sta_disconnected_t *d = (wifi_event_sta_disconnected_t *)event_data;
-        s_retry_count++;
-        ESP_LOGW(TAG, "Wi-Fi 未连接 (reason=%d)，第 %d 次重连…", d->reason, s_retry_count);
-        esp_wifi_connect();
+        s_link = LINK_IDLE;
+        s_got_ip = false;
+        ESP_LOGW(TAG, "Wi-Fi 断开 (reason=%d)", d->reason);
+        if (s_ctrl_task != NULL) {
+            xTaskNotifyGive(s_ctrl_task);
+        }
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = (ip_event_got_ip_t *)event_data;
-        s_retry_count = 0;
-        ESP_LOGI(TAG, "Wi-Fi 已连接，IP: " IPSTR "，等待电脑发来更新请求", IP2STR(&e->ip_info.ip));
+        s_got_ip = true;
+        ESP_LOGI(TAG, "已连接 %s，IP: " IPSTR "，等待电脑发来更新请求", s_nets[s_net_idx].ssid, IP2STR(&e->ip_info.ip));
+        if (s_ctrl_task != NULL) {
+            xTaskNotifyGive(s_ctrl_task);
+        }
+    }
+}
+
+static void sta_set_config(int idx)
+{
+    wifi_config_t cfg = {0};
+    strlcpy((char *)cfg.sta.ssid, s_nets[idx].ssid, sizeof(cfg.sta.ssid));
+    strlcpy((char *)cfg.sta.password, s_nets[idx].password, sizeof(cfg.sta.password));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
+}
+
+static void sta_wait_idle(uint32_t timeout_ms)
+{
+    TickType_t t = xTaskGetTickCount();
+    while (s_link != LINK_IDLE && (xTaskGetTickCount() - t) < pdMS_TO_TICKS(timeout_ms)) {
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
+    }
+}
+
+// 主动断开当前连接（或中止正在进行的连接尝试），等驱动上报 STA_DISCONNECTED
+static void sta_disconnect(void)
+{
+    if (s_link == LINK_IDLE) {
+        return;
+    }
+    esp_wifi_disconnect();
+    sta_wait_idle(3000);
+}
+
+// 只扫描主网络 SSID（定向探测，隐藏 SSID 也能扫到）：扫到返回 true
+static bool primary_ap_visible(void)
+{
+    wifi_scan_config_t sc = {
+        .ssid = (uint8_t *)s_nets[NET_PRIMARY].ssid,
+        .show_hidden = true,
+    };
+    esp_err_t err = esp_wifi_scan_start(&sc, true);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "扫描主网络失败：%s", esp_err_to_name(err));
+        return false;
+    }
+    uint16_t count = 0;
+    esp_wifi_scan_get_ap_num(&count);
+    esp_wifi_clear_ap_list();
+    return count > 0;
+}
+
+static void wifi_ctrl_task(void *arg)
+{
+    // 等 Wi-Fi 启动完成（WIFI_EVENT_STA_START）
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    g_boot_stage = 4;
+
+    int idx = NET_PRIMARY;
+    while (1) {
+        // ---- 连接尝试：本轮预算内反复 esp_wifi_connect ----
+        sta_disconnect();
+        s_net_idx = idx;
+        s_got_ip = false;
+        sta_set_config(idx);
+        ESP_LOGI(TAG, "正在连接 %s …", s_nets[idx].ssid);
+        s_link = LINK_CONNECTING;
+        esp_wifi_connect();
+        g_boot_stage = (idx == NET_PRIMARY) ? 5 : 6;
+
+        TickType_t t0 = xTaskGetTickCount();
+        TickType_t budget = pdMS_TO_TICKS(idx == NET_PRIMARY ? PRIMARY_WAIT_MS : FALLBACK_WAIT_MS);
+        while (!s_got_ip && (xTaskGetTickCount() - t0) < budget) {
+            if (s_link == LINK_IDLE) {
+                vTaskDelay(pdMS_TO_TICKS(CONNECT_RETRY_MS));
+                s_link = LINK_CONNECTING;
+                esp_wifi_connect();
+            }
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
+        }
+
+        if (!s_got_ip) {
+            ESP_LOGW(TAG, "%s 连接失败，%s", s_nets[idx].ssid, idx == NET_PRIMARY ? "改连备用网络" : "重新尝试主网络");
+            idx = (idx == NET_PRIMARY) ? NET_FALLBACK : NET_PRIMARY;
+            continue;
+        }
+        g_boot_stage = (idx == NET_PRIMARY) ? 7 : 8;
+
+        if (idx == NET_PRIMARY) {
+            // 主网络：连着就一直待着，掉线后从头（主网络）重新尝试
+            while (s_link == LINK_UP) {
+                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+            }
+            ESP_LOGI(TAG, "主网络断开，准备重连");
+            idx = NET_PRIMARY;
+        } else {
+            // 备用网络：每隔 FALLBACK_PROBE_MS 扫一次主网络，扫到就切回去；掉线也立刻改回主网络
+            while (1) {
+                TickType_t t1 = xTaskGetTickCount();
+                while (s_link == LINK_UP && (xTaskGetTickCount() - t1) < pdMS_TO_TICKS(FALLBACK_PROBE_MS)) {
+                    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500));
+                }
+                if (s_link != LINK_UP) {
+                    idx = NET_PRIMARY;
+                    break;
+                }
+                g_boot_stage = 9;
+                bool visible = primary_ap_visible();
+                g_boot_stage = 8;
+                if (visible) {
+                    ESP_LOGI(TAG, "扫到主网络 %s，切回主网络", s_nets[NET_PRIMARY].ssid);
+                    sta_disconnect();
+                    idx = NET_PRIMARY;
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -146,8 +304,11 @@ static esp_err_t update_handler(httpd_req_t *req)
     esp_err_t ret = httpd_resp_sendstr(req, msg);
     if (updated) {
         // 锁定 F50 输出引脚，重启期间不让 F50 断电
+        g_boot_stage = 20;
         f50_prepare_restart();
+        g_boot_stage = 21;
         vTaskDelay(pdMS_TO_TICKS(1000));
+        g_boot_stage = 22;
         esp_restart();
     }
     return ret;
@@ -179,31 +340,29 @@ static void ota_httpd_start(void)
     f50_http_register(s_httpd);
     sysinfo_http_register(s_httpd);
     history_http_register(s_httpd);
-    ESP_LOGI(TAG, "HTTP 服务已启动：控制网页 http://%s:%d/，固件升级 POST http://%s:%d/update",
-             WIFI_STATIC_IP, OTA_HTTP_PORT, WIFI_STATIC_IP, OTA_HTTP_PORT);
+    ESP_LOGI(TAG, "HTTP 服务已启动（端口 %d）：控制网页 http://<板子IP>:%d/，固件升级 POST /update",
+             OTA_HTTP_PORT, OTA_HTTP_PORT);
 }
 
 void wifi_ota_start(void)
 {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
-    esp_netif_t *sta_netif = esp_netif_create_default_wifi_sta();
+    s_sta_netif = esp_netif_create_default_wifi_sta();
 
     wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&init_cfg));
 
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event_handler, sta_netif, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event_handler, NULL, NULL));
     ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event_handler, NULL, NULL));
 
-    wifi_config_t wifi_cfg = {
-        .sta = {
-            .ssid = WIFI_SSID,
-            .password = WIFI_PASSWORD,
-        },
-    };
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg));
+    if (xTaskCreate(wifi_ctrl_task, "wifi_ctrl", 4096, NULL, 4, &s_ctrl_task) != pdPASS) {
+        ESP_LOGE(TAG, "创建 Wi-Fi 控制任务失败");
+        s_ctrl_task = NULL;
+    }
     ESP_ERROR_CHECK(esp_wifi_start());
 
     ota_httpd_start();
+    g_boot_stage = 3;
 }
